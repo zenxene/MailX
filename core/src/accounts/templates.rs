@@ -7,7 +7,7 @@ use super::{
     validate_uuid,
 };
 use crate::{
-    AppError, AttachmentOrigin, Draft, ErrorCode, MailAddress,
+    AppError, AttachmentOrigin, AttachmentSource, Draft, ErrorCode, MailAddress,
     drafts::{
         attachments::{sanitize_file_name, sniff_media_type},
         body::{
@@ -66,6 +66,8 @@ impl PreparedTemplate {
             blob: &img.blob,
             origin: AttachmentOrigin::User,
             from_template: false,
+            source: AttachmentSource::Embedded,
+            source_file_name: None,
         });
         let files = self
             .files
@@ -78,6 +80,8 @@ impl PreparedTemplate {
                 blob,
                 origin: AttachmentOrigin::User,
                 from_template: true,
+                source: AttachmentSource::Embedded,
+                source_file_name: None,
             });
         images.chain(files).collect()
     }

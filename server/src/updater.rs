@@ -38,14 +38,12 @@ const MAX_REDIRECTS: usize = 5;
 const USER_AGENT: &str = concat!("mailx-server/", env!("CARGO_PKG_VERSION"));
 
 /// Release hosts the check may contact, including the release-asset CDN targets
-/// GitHub and CNB redirect to. Nothing else is ever requested.
+/// GitHub redirects to for the Fork repository. Nothing else is ever requested.
 const ALLOWED_RELEASE_HOSTS: &[&str] = &[
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "github-releases.githubusercontent.com",
-    "cnb.cool",
-    "asset.cnb.cool",
 ];
 
 type HttpClient = Client<HttpsConnector<UpdaterConnector>, Full<Bytes>>;
@@ -292,7 +290,7 @@ impl Updater {
         tx.send_replace(reply);
     }
 
-    /// Tries the primary source, then the mirror, within one total budget.
+    /// Queries the Fork manifest endpoint within one total budget.
     async fn run_check(&self, enabled: &watch::Receiver<bool>) -> Option<Manifest> {
         tokio::time::timeout(CHECK_TIMEOUT, async {
             for endpoint in check_endpoints(self.source) {
@@ -588,7 +586,7 @@ mod tests {
     #[tokio::test]
     async fn a_newer_release_is_announced_with_notes_and_date() {
         let fetch: Arc<ManifestFetch> = Arc::new(|endpoint| {
-            assert_eq!(endpoint, mailx_core::updater::GITHUB_MANIFEST_URL);
+            assert_eq!(endpoint, mailx_core::updater::FORK_MANIFEST_URL);
             Box::pin(async {
                 Some(manifest(
                     "0.10.0",
@@ -642,33 +640,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn primary_failure_falls_back_to_the_mirror_and_stops_on_success() {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let fetch: Arc<ManifestFetch> = {
-            let seen = Arc::clone(&seen);
-            Arc::new(move |endpoint| {
-                let seen = Arc::clone(&seen);
-                Box::pin(async move {
-                    seen.lock().unwrap().push(endpoint);
-                    if endpoint == mailx_core::updater::CNB_MANIFEST_URL {
-                        Some(manifest("0.10.0", None, None))
-                    } else {
-                        None
-                    }
-                })
-            })
-        };
-        let updater = Updater::with_fetcher(true, "0.9.7", fetch, UpdateSource::Github);
-        let snapshot = updater.check(false).await;
-        assert!(matches!(snapshot.state, UpdateState::Available { .. }));
-        assert_eq!(
-            *seen.lock().unwrap(),
-            vec![
-                mailx_core::updater::GITHUB_MANIFEST_URL,
-                mailx_core::updater::CNB_MANIFEST_URL,
-            ]
-        );
-
+    async fn fork_manifest_is_the_only_endpoint_contacted() {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let fetch: Arc<ManifestFetch> = {
             let seen = Arc::clone(&seen);
@@ -681,10 +653,36 @@ mod tests {
             })
         };
         let updater = Updater::with_fetcher(true, "0.9.7", fetch, UpdateSource::Github);
-        updater.check(false).await;
+        let snapshot = updater.check(false).await;
+        assert!(matches!(snapshot.state, UpdateState::Available { .. }));
         assert_eq!(
             *seen.lock().unwrap(),
-            vec![mailx_core::updater::GITHUB_MANIFEST_URL]
+            vec![mailx_core::updater::FORK_MANIFEST_URL]
+        );
+
+        // A legacy `cnb` preference does not reach a mirror either.
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let fetch: Arc<ManifestFetch> = {
+            let seen = Arc::clone(&seen);
+            Arc::new(move |endpoint| {
+                let seen = Arc::clone(&seen);
+                Box::pin(async move {
+                    seen.lock().unwrap().push(endpoint);
+                    None
+                })
+            })
+        };
+        let updater = Updater::with_fetcher(true, "0.9.7", fetch, UpdateSource::Cnb);
+        assert!(matches!(
+            updater.check(true).await.state,
+            UpdateState::Failed {
+                stage: FailureStage::Check,
+                ..
+            }
+        ));
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![mailx_core::updater::FORK_MANIFEST_URL]
         );
     }
 
@@ -873,8 +871,10 @@ mod tests {
         let mut manual = std::pin::pin!(updater.check(true));
         poll_pending(manual.as_mut());
         primary.send(None).unwrap();
-        promptly(requests.recv()).await.unwrap().send(None).unwrap();
+        // Only the Fork manifest endpoint is consulted: its failure ends the
+        // check without a mirror fallback, and the joined manual check reports it.
         let manual = promptly(manual).await;
+        assert!(requests.try_recv().is_err(), "unexpected mirror attempt");
         assert_eq!(promptly(background).await, manual);
         assert_eq!(
             manual.state,
@@ -889,7 +889,7 @@ mod tests {
 
     #[test]
     fn manifest_urls_must_be_https_on_allowed_hosts_and_redirects_stay_inside() {
-        let base = url::Url::parse(mailx_core::updater::GITHUB_MANIFEST_URL).unwrap();
+        let base = url::Url::parse(mailx_core::updater::FORK_MANIFEST_URL).unwrap();
         assert!(allowed_manifest_url(&base));
         assert!(allowed_manifest_url(
             &url::Url::parse("https://release-assets.githubusercontent.com/a").unwrap()
@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(next.host_str(), Some("objects.githubusercontent.com"));
         let relative = next_manifest_url(
             &base,
-            "/GuqierMcl/MailX/releases/download/v0.10.0/latest.json",
+            "/zenxene/MailX/releases/download/v0.10.0/latest.json",
         )
         .unwrap();
         assert_eq!(relative.host_str(), Some("github.com"));

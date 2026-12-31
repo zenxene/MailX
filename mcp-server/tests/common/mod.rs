@@ -41,7 +41,12 @@ impl Fixture {
     /// A real core on a fresh data directory with one account that points at
     /// a closed local port, so nothing ever touches the network.
     pub async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        // Not the hidden `.tmp…` default: the local-file attachment rules
+        // refuse hidden path components, like ~/.ssh.
+        let dir = tempfile::Builder::new()
+            .prefix("mailx-mcp-test-")
+            .tempdir()
+            .unwrap();
         let core = MailxCore::open(
             dir.path(),
             Arc::new(MemorySecrets::default()),
@@ -84,6 +89,7 @@ impl Fixture {
             data_dir: self.dir.path().to_path_buf(),
             tools: Arc::clone(&self.tools),
             allow_trash: false,
+            allow_local_files: false,
         }
     }
 }

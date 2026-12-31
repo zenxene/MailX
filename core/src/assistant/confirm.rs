@@ -11,7 +11,7 @@ use super::types::{
     ConfirmRuleWarning, ConfirmWarning, ConfirmationDetails, ConfirmationRequest, OrganizeChange,
 };
 use crate::{
-    AppError, DraftOrigin, ErrorCode, MailxCore, RunMailRuleRequest,
+    AppError, AttachmentSource, DraftOrigin, ErrorCode, MailxCore, RunMailRuleRequest,
     accounts::backend::MailBackend,
     mail::{FolderOrigin, FolderRole, action_items::ActionItemStatus},
     storage::folders::validate_folder_segment_name,
@@ -158,9 +158,13 @@ pub(crate) fn build(
                         .collect(),
                 },
                 "draft_delete" => ConfirmDraftChange::Delete,
-                "draft_attachments" => ConfirmDraftChange::AttachmentAdded {
-                    file_name: clip(&added_file_name(arguments), MAX_SUBJECT_CHARS),
-                },
+                "draft_attachments" => {
+                    let (file_name, source) = added_attachment(arguments);
+                    ConfirmDraftChange::AttachmentAdded {
+                        file_name: clip(&file_name, MAX_SUBJECT_CHARS),
+                        source,
+                    }
+                }
                 _ => return Err(AppError::validation("tool")),
             };
             let action = match draft.origin {
@@ -197,17 +201,22 @@ pub(crate) fn build(
     })
 }
 
-/// The name the file will carry: `fileName`, else the path's last part.
-fn added_file_name(arguments: &Value) -> String {
-    str_arg(arguments, "fileName")
-        .filter(|name| !name.trim().is_empty())
-        .map(str::to_owned)
-        .or_else(|| {
-            str_arg(arguments, "filePath")
-                .and_then(|path| Path::new(path).file_name())
-                .map(|name| name.to_string_lossy().into_owned())
-        })
+/// What an "add attachment" approval is really about. A `filePath` call is a
+/// local file read: the card names the file on disk, not a display alias the
+/// caller supplied. Embedded `contentBase64` bytes use their `fileName`.
+fn added_attachment(arguments: &Value) -> (String, AttachmentSource) {
+    if let Some(path) = str_arg(arguments, "filePath").filter(|path| !path.trim().is_empty()) {
+        let name = Path::new(path)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        return (name, AttachmentSource::LocalFile);
+    }
+    let name = str_arg(arguments, "fileName")
+        .map(str::trim)
         .unwrap_or_default()
+        .to_owned();
+    (name, AttachmentSource::Embedded)
 }
 
 fn outbox_details(item: crate::OutboxItem, retry: bool) -> ConfirmationDetails {
@@ -258,13 +267,19 @@ fn send_details(
     let attachments: Vec<ConfirmAttachment> = draft
         .attachments
         .iter()
-        .filter(|attachment| !attachment.inline)
         .map(|attachment| ConfirmAttachment {
             file_name: clip(&attachment.file_name, MAX_SUBJECT_CHARS),
             size: attachment.size,
+            origin: attachment.origin,
+            source: attachment.source.unwrap_or(AttachmentSource::Embedded),
+            source_file_name: attachment
+                .source_file_name
+                .as_ref()
+                .map(|name| clip(name, MAX_SUBJECT_CHARS)),
+            inline: attachment.inline,
         })
         .collect();
-    if !attachments.is_empty() {
+    if attachments.iter().any(|attachment| !attachment.inline) {
         warnings.push(ConfirmWarning::HasAttachments);
     }
     let scheduled_at = match str_arg(arguments, "scheduledAt")

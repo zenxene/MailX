@@ -1805,7 +1805,13 @@ enabled: boolean,
  * Lets connected MCP clients move mail to Trash (never permanent delete).
  * Off until the user explicitly turns it on in Settings.
  */
-allowTrash: boolean, };
+allowTrash: boolean,
+/**
+ * Lets connected MCP clients add a local file path as a draft attachment
+ * (`files:read`). A separate high-risk grant, off by default and cleared
+ * whenever MCP is toggled.
+ */
+allowLocalFiles: boolean, };
 
 export type LanguagePreference = "system" | "zh-CN" | "en";
 
@@ -1824,8 +1830,8 @@ export type GeneralSettings = { language: LanguagePreference,
  */
 autoUpdate: boolean,
 /**
- * Preferred host for desktop update checks and downloads (`github` by
- * default, or `cnb` mirror); the other source acts as fallback.
+ * Legacy preference for the upstream mirror selector; Fork builds only
+ * update from their own repository and ignore it (see `updater`).
  */
 updateSource: UpdateSource,
 /**
@@ -2500,7 +2506,16 @@ contentId: string | null,
  * A regular attachment a template brought in; switching templates
  * replaces it.
  */
-fromTemplate: boolean, };
+fromTemplate: boolean,
+/**
+ * Where the bytes came from. Rows created before provenance was tracked
+ * read as `embedded` from the database.
+ */
+source?: AttachmentSource,
+/**
+ * The original file name on disk when `source` is `local_file`.
+ */
+sourceFileName?: string, };
 
 export type InlineImage = { attachmentId: string,
 /**
@@ -2970,6 +2985,8 @@ export type DraftTemplateSelection = { "mode": "default" } | { "mode": "none" } 
 export type DraftTemplateRecipients = { to: Array<string>, cc: Array<string>, bcc: Array<string>, };
 
 export type AttachmentOrigin = "user" | "forwarded" | "mcp" | "ai";
+
+export type AttachmentSource = "embedded" | "localFile" | "forwarded";
 
 export type AttachmentPolicy = {
 /**
@@ -3645,7 +3662,24 @@ export type ConfirmAction = "send" | "cancelSend" | "organize" | "aiDraft" | "us
 
 export type ConfirmWarning = "newRecipient" | "notInConversation" | "hasAttachments";
 
-export type ConfirmAttachment = { fileName: string, size: number, };
+export type ConfirmAttachment = { fileName: string, size: number,
+/**
+ * Who put this attachment on the draft (user, forwarded, MCP, AI).
+ */
+origin: AttachmentOrigin,
+/**
+ * Where the bytes came from (a local file path, embedded bytes, a forward).
+ */
+source: AttachmentSource,
+/**
+ * The original file name on disk when `source` is `localFile`, so a
+ * display rename cannot hide what was actually read.
+ */
+sourceFileName?: string,
+/**
+ * Inline images referenced by the body are listed too, marked as inline.
+ */
+inline: boolean, };
 
 export type OrganizeChange = { "type": "archive" } | { "type": "unarchive" } | { "type": "setAside" } | { "type": "unsetAside" } | { "type": "flags", isRead: boolean | null, isStarred: boolean | null, } | { "type": "tags", add: Array<string>, remove: Array<string>, } | { "type": "snooze",
 /**
@@ -3657,7 +3691,7 @@ until: string | null, } | { "type": "watchReply",
  */
 dueAt: string | null, } | { "type": "dismissReminders" } | { "type": "actionItemStatus", status: ActionItemStatus, itemCount: number, } | { "type": "move", accountName?: string, accountAddress: string, sourceFolder: string, targetFolder: string, } | { "type": "saveToLocal", targetFolder: string, } | { "type": "createFolder", accountName?: string, accountAddress: string, parentFolder?: string, folderName: string, isLocal: boolean, } | { "type": "refresh" };
 
-export type ConfirmDraftChange = { "type": "create" } | { "type": "update", fields: Array<string>, } | { "type": "delete" } | { "type": "attachmentAdded", fileName: string, } | { "type": "attachmentRemoved", fileName: string, };
+export type ConfirmDraftChange = { "type": "create" } | { "type": "update", fields: Array<string>, } | { "type": "delete" } | { "type": "attachmentAdded", fileName: string, source: AttachmentSource, } | { "type": "attachmentRemoved", fileName: string, };
 
 export type ConfirmRuleChange = "create" | "update" | "delete" | "run";
 

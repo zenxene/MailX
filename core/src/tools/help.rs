@@ -193,11 +193,13 @@ const NOTES: &[(&str, &str)] = &[
     ),
     (
         "draft_attachments",
-        "Add appends one attachment via either local filePath (requires files:read) or base64 contentBase64 + fileName \
-         (inline:true stores it as a picture the body shows through <img src=\"cid:…\">, returned with its contentId); \
-         remove drops one by attachmentId. Both need the current revision, and a draft that is neither open in MailX \
-         nor queued. 20 files and 20 MiB in all, inline images included. contentBase64 needs only draft:write but \
-         must stay inside one transport message; a client on the MailX computer should prefer filePath for large files.",
+        "Add appends one attachment via either local filePath (requires files:read; hidden and private system \
+         directories are refused, and fileName can rename a file but cannot change its extension) or base64 \
+         contentBase64 + fileName (inline:true stores it as a picture the body shows through <img src=\"cid:…\">, \
+         returned with its contentId); remove drops one by attachmentId. Both need the current revision, and a draft \
+         that is neither open in MailX nor queued. 20 files and 20 MiB in all, inline images included. contentBase64 \
+         needs only draft:write but must stay inside one transport message; a local client whose user allowed local \
+         files should prefer filePath for large files.",
     ),
     (
         "mail_read_attachment",

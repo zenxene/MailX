@@ -438,10 +438,27 @@ async fn sending_and_attachments_work_through_the_default_mcp_grant() {
     );
     let path = fixture.dir.path().join("attachment.txt");
     std::fs::write(&path, "synthetic attachment").unwrap();
-    let added = call(
+    // The default local-MCP grant has no `files:read`: a self-reported local
+    // path is refused, and nothing reaches the draft.
+    let denied = call(
         &client,
         "mailx_draft_attachments",
         json!({"action": "add", "draftId": draft_id, "expectedRevision": read["revision"], "filePath": path}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(denied.is_error, Some(true), "{:?}", denied.content);
+    let denied_text = serde_json::to_value(&denied.content).unwrap().to_string();
+    assert!(denied_text.contains("notPermitted"), "{denied_text}");
+
+    // Embedded bytes (contentBase64) still work without files:read.
+    let added = call(
+        &client,
+        "mailx_draft_attachments",
+        json!({
+            "action": "add", "draftId": draft_id, "expectedRevision": read["revision"],
+            "fileName": "attachment.txt", "contentBase64": "c3ludGhldGljIGF0dGFjaG1lbnQ=",
+        }),
     )
     .await
     .unwrap();
@@ -449,6 +466,7 @@ async fn sending_and_attachments_work_through_the_default_mcp_grant() {
     let added = added.structured_content.unwrap();
     assert_eq!(added["attachment"]["name"], "attachment.txt");
     assert_eq!(added["attachment"]["origin"], "mcp");
+    assert_eq!(added["attachment"]["source"], "embedded");
     assert!(!added.to_string().contains(path.to_str().unwrap()));
     let read = call(&client, "mailx_draft_read", json!({"draftId": draft_id}))
         .await
@@ -555,6 +573,45 @@ async fn sending_and_attachments_work_through_the_default_mcp_grant() {
 
     client.cancel().await.unwrap();
     handle.stop().await;
+
+    // With the explicit local-files switch the same path is accepted and the
+    // attachment records its local-file provenance and real file name.
+    let mut local_config = fixture.config();
+    local_config.allow_local_files = true;
+    let local_handle = McpServer::start(local_config).await.unwrap();
+    let local_client = connect(&read_discovery(&fixture), "local-files-client").await;
+    let local_read = call(
+        &local_client,
+        "mailx_draft_read",
+        json!({"draftId": draft_id}),
+    )
+    .await
+    .unwrap()
+    .structured_content
+    .unwrap();
+    let added_local = call(
+        &local_client,
+        "mailx_draft_attachments",
+        json!({"action": "add", "draftId": draft_id, "expectedRevision": local_read["revision"], "filePath": path}),
+    )
+    .await
+    .unwrap();
+    assert_ne!(
+        added_local.is_error,
+        Some(true),
+        "{:?}",
+        added_local.content
+    );
+    let added_local = added_local.structured_content.unwrap();
+    assert_eq!(added_local["attachment"]["name"], "attachment.txt");
+    assert_eq!(added_local["attachment"]["source"], "localFile");
+    assert_eq!(
+        added_local["attachment"]["sourceFileName"],
+        "attachment.txt"
+    );
+    assert!(!added_local.to_string().contains(path.to_str().unwrap()));
+    local_client.cancel().await.unwrap();
+    local_handle.stop().await;
 }
 
 #[tokio::test]

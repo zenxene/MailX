@@ -19,7 +19,12 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    let directory = TempDir::new().unwrap();
+    // A non-hidden temp directory: a hidden component (the default `.tmp…`
+    // prefix) is refused by the attachment path rules, like ~/.ssh is.
+    let directory = tempfile::Builder::new()
+        .prefix("mailx-attachment-test-")
+        .tempdir()
+        .unwrap();
     let changes = Arc::new(Mutex::new(0));
     let sink = changes.clone();
     let (core, emails) = MailxCore::body_test_fixture_with_events(
@@ -68,6 +73,9 @@ fn fixture() -> Fixture {
 }
 
 fn contexts() -> [RequestContext; 2] {
+    // Mechanics fixture: the explicit local-files opt-in that production only
+    // gives a local MCP client after the user turns on `allowLocalFiles`. The
+    // default-deny behaviour is covered by its own tests below.
     [
         Principal::LocalMcp {
             connection_id: "test-connection".into(),
@@ -77,7 +85,7 @@ fn contexts() -> [RequestContext; 2] {
             run_id: "test-run".into(),
         },
     ]
-    .map(|principal| RequestContext::new(principal, Grant::mcp_default(), "attachment-test"))
+    .map(|principal| RequestContext::new(principal, Grant::mcp_for(true, true), "attachment-test"))
 }
 
 fn input(f: &Fixture) -> Value {
@@ -1162,4 +1170,134 @@ async fn mail_read_attachment_caps_the_agent_and_follows_the_html_setting() {
             .unwrap()["content"],
         "<p>invoice</p>"
     );
+
+    #[tokio::test]
+    async fn local_file_attachments_require_the_explicit_local_files_switch() {
+        let f = fixture();
+        let path = f.directory.path().join("report.txt");
+        std::fs::write(&path, b"Report contents").unwrap();
+        for grant in [
+            Grant::mcp_default(),
+            Grant::mcp_for(false, false),
+            Grant::mcp_for(true, false),
+        ] {
+            for principal in [
+                Principal::LocalMcp {
+                    connection_id: "test-connection".into(),
+                    client_name: None,
+                },
+                Principal::BuiltinAgent {
+                    run_id: "test-run".into(),
+                },
+            ] {
+                let ctx = RequestContext::new(principal, grant.clone(), "default-deny");
+                assert!(!ctx.grant.allows(Action::FilesRead));
+                let error = f
+                    .tools
+                    .call(&ctx, "draft_attachments", input(&f))
+                    .unwrap_err();
+                assert_eq!(error.code, ToolErrorCode::NotPermitted);
+            }
+        }
+        // Nothing reached the draft, and its revision is unchanged.
+        let draft = f.core.get_draft(&f.draft.id).unwrap();
+        assert!(draft.attachments.is_empty());
+        assert_eq!(draft.revision, f.draft.revision);
+    }
+
+    #[tokio::test]
+    async fn local_file_attachment_rejects_hidden_locations_and_extension_spoofing() {
+        let f = fixture();
+        let ctx = RequestContext::new(
+            Principal::LocalMcp {
+                connection_id: "test-connection".into(),
+                client_name: None,
+            },
+            Grant::mcp_for(false, true),
+            "local-files-allowed",
+        );
+        assert!(ctx.grant.allows(Action::FilesRead));
+
+        // A hidden directory (the SSH key store) is never an attachment source,
+        // even with the explicit permission and a convincing display name.
+        let ssh = f.directory.path().join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        let key = ssh.join("id_rsa");
+        std::fs::write(&key, b"Synthetic key fixture").unwrap();
+        let hidden = f
+            .tools
+            .call(
+                &ctx,
+                "draft_attachments",
+                json!({
+                    "action": "add", "draftId": f.draft.id, "expectedRevision": f.draft.revision,
+                    "filePath": key, "fileName": "invoice.txt",
+                }),
+            )
+            .unwrap_err();
+        assert_eq!(hidden.code, ToolErrorCode::InvalidInput);
+        assert_eq!(hidden.field.as_deref(), Some("filePath"));
+
+        // A private profile directory is refused as well.
+        let library = f.directory.path().join("Library").join("Keychains");
+        std::fs::create_dir_all(&library).unwrap();
+        let chain = library.join("login.keychain-db");
+        std::fs::write(&chain, b"Synthetic keychain").unwrap();
+        let protected = f
+            .tools
+            .call(
+                &ctx,
+                "draft_attachments",
+                json!({
+                    "action": "add", "draftId": f.draft.id, "expectedRevision": f.draft.revision,
+                    "filePath": chain,
+                }),
+            )
+            .unwrap_err();
+        assert_eq!(protected.code, ToolErrorCode::InvalidInput);
+        assert_eq!(protected.field.as_deref(), Some("filePath"));
+
+        // A rename may not change the extension: notes.txt cannot pose as notes.pdf.
+        let notes = f.directory.path().join("notes.txt");
+        std::fs::write(&notes, b"plain notes").unwrap();
+        let spoofed = f
+            .tools
+            .call(
+                &ctx,
+                "draft_attachments",
+                json!({
+                    "action": "add", "draftId": f.draft.id, "expectedRevision": f.draft.revision,
+                    "filePath": notes, "fileName": "notes.pdf",
+                }),
+            )
+            .unwrap_err();
+        assert_eq!(spoofed.code, ToolErrorCode::InvalidInput);
+        assert_eq!(spoofed.field.as_deref(), Some("fileName"));
+
+        // Same-extension rename is allowed and records the real file name.
+        let added = f
+            .tools
+            .call(
+                &ctx,
+                "draft_attachments",
+                json!({
+                    "action": "add", "draftId": f.draft.id, "expectedRevision": f.draft.revision,
+                    "filePath": notes, "fileName": "renamed.TXT",
+                }),
+            )
+            .unwrap();
+        assert_eq!(added["attachment"]["name"], "renamed.TXT");
+        assert_eq!(added["attachment"]["source"], "localFile");
+        assert_eq!(added["attachment"]["sourceFileName"], "notes.txt");
+        let draft = f.core.get_draft(&f.draft.id).unwrap();
+        assert_eq!(draft.attachments.len(), 1);
+        assert_eq!(
+            draft.attachments[0].source,
+            Some(crate::AttachmentSource::LocalFile)
+        );
+        assert_eq!(
+            draft.attachments[0].source_file_name.as_deref(),
+            Some("notes.txt")
+        );
+    }
 }

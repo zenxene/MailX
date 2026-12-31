@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::{AccountService, new_id, now, validate_email_id, validate_uuid};
 use crate::{
-    AppError, AttachmentOrigin, ErrorCode,
+    AppError, AttachmentOrigin, AttachmentSource, ErrorCode,
     drafts::{
         attachments::ForwardedFile,
         compose::{self, Composed, SourceHeaders},
@@ -286,6 +286,8 @@ impl AccountService {
             blob: &img.blob,
             origin: AttachmentOrigin::User,
             from_template: false,
+            source: AttachmentSource::Embedded,
+            source_file_name: None,
         }));
         self.storage.insert_draft_with(
             &NewDraft {
@@ -669,6 +671,12 @@ impl AccountService {
                 blob: &file.blob,
                 origin: carried_origin,
                 from_template: false,
+                source: if edit_as_new {
+                    AttachmentSource::Embedded
+                } else {
+                    AttachmentSource::Forwarded
+                },
+                source_file_name: None,
             })
             .collect();
         if let Some(template) = &template {
@@ -682,6 +690,8 @@ impl AccountService {
             blob: &img.blob,
             origin: AttachmentOrigin::User,
             from_template: false,
+            source: AttachmentSource::Embedded,
+            source_file_name: None,
         }));
         let draft = self.storage.insert_draft_with(
             &NewDraft {

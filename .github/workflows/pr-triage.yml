@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 5
     if: ${{ !github.event.pull_request.draft }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: |
             package.json
@@ -26,7 +26,7 @@ jobs:
             scripts/lib/pr-triage.mjs
             scripts/lib/issue-labels.mjs
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       - name: Validate Conventional Commits title
@@ -42,7 +42,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: |
             package.json
@@ -50,7 +50,7 @@ jobs:
             scripts/lib/pr-triage.mjs
             scripts/lib/issue-labels.mjs
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       - name: Apply area and size labels

@@ -3390,7 +3390,7 @@ fn manifest_fetch(
         let pub_date = pub_date.clone();
         calls.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
-            assert_eq!(endpoint, mailx_core::updater::GITHUB_MANIFEST_URL);
+            assert_eq!(endpoint, mailx_core::updater::FORK_MANIFEST_URL);
             Some(mailx_core::updater::Manifest {
                 version: version.to_owned(),
                 notes,

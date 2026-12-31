@@ -817,6 +817,12 @@ pub struct DraftAttachmentInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content_id: Option<String>,
     pub origin: crate::AttachmentOrigin,
+    /// Where the bytes came from: `localFile` (read from a path by a tool
+    /// call), `embedded` (bytes supplied directly) or `forwarded`.
+    pub source: crate::AttachmentSource,
+    /// The original file name on disk when `source` is `localFile`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_file_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -1031,6 +1037,8 @@ fn draft_read(call: &ToolCall<'_>, input: DraftIdInput) -> Result<ReadDraftOutpu
                 inline: a.inline,
                 content_id: a.content_id.clone(),
                 origin: a.origin,
+                source: a.source.unwrap_or(crate::AttachmentSource::Embedded),
+                source_file_name: a.source_file_name.clone(),
             })
             .collect(),
         id: draft.id,

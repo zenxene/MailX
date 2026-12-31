@@ -1,7 +1,7 @@
 //! Desktop-only updater policy: the automatic-download retry budget, the check
-//! schedule, progress throttling and release-asset mirroring. Version ordering,
-//! manifest parsing and the snapshot wire types live in `mailx_core::updater`
-//! so the server edition uses the same rules.
+//! schedule and progress throttling. Version ordering, manifest parsing and
+//! the snapshot wire types live in `mailx_core::updater` so the server edition
+//! uses the same rules.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -11,15 +11,13 @@ pub(crate) use mailx_core::updater::{
     cap_notes, check_endpoints, is_newer,
 };
 #[cfg(test)]
-use mailx_core::updater::{
-    CHECK_TIMEOUT, CNB_MANIFEST_URL, GITHUB_MANIFEST_URL, NOTES_LIMIT, Version, parse_manifest,
-};
+use mailx_core::updater::{CHECK_TIMEOUT, FORK_MANIFEST_URL, NOTES_LIMIT, Version, parse_manifest};
 
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(5);
 const FIRST_CHECK_RETRY_DELAY: Duration = Duration::from_secs(60);
 const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// If no chunk arrives for this long during an active download, treat the
-/// transfer as stalled and fall back to the secondary mirror.
+/// transfer as stalled and end the attempt.
 pub(crate) const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// The installer is over 10 MB. `tauri-plugin-updater` applies one request
 /// timeout to the whole download (`Update::download`, the `self.timeout`
@@ -28,10 +26,10 @@ pub(crate) const DOWNLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// can cancel, so the ceiling can be generous.
 pub(crate) const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
-pub(crate) const GITHUB_RELEASE_DOWNLOAD_PREFIX: &str =
-    "https://github.com/GuqierMcl/MailX/releases/download/";
-pub(crate) const CNB_RELEASE_DOWNLOAD_PREFIX: &str =
-    "https://cnb.cool/NIEEX/MailX/-/releases/download/";
+/// Release assets are downloaded only from the Fork's own repository. The
+/// upstream repository and its CNB mirror are deliberately not accepted.
+pub(crate) const FORK_RELEASE_DOWNLOAD_PREFIX: &str =
+    "https://github.com/zenxene/MailX/releases/download/";
 
 fn valid_segment(segment: &str) -> bool {
     if segment.is_empty()
@@ -48,15 +46,13 @@ fn valid_segment(segment: &str) -> bool {
 }
 
 fn release_asset_suffix(url: &str) -> Option<&str> {
-    let suffix = url
-        .strip_prefix(GITHUB_RELEASE_DOWNLOAD_PREFIX)
-        .or_else(|| url.strip_prefix(CNB_RELEASE_DOWNLOAD_PREFIX))?;
+    let suffix = url.strip_prefix(FORK_RELEASE_DOWNLOAD_PREFIX)?;
     let (tag, filename) = suffix.split_once('/')?;
     (valid_segment(tag) && valid_segment(filename)).then_some(suffix)
 }
 
 /// Whether two download URLs refer to the exact same asset (either identical or
-/// mirrored across GitHub and CNB under the same `<tag>/<filename>`).
+/// the same `<tag>/<filename>` under the Fork's release prefix).
 pub(crate) fn same_release_asset_url(a: &str, b: &str) -> bool {
     a == b
         || release_asset_suffix(a)
@@ -64,25 +60,18 @@ pub(crate) fn same_release_asset_url(a: &str, b: &str) -> bool {
             .is_some_and(|(left, right)| left == right)
 }
 
-/// Ordered download candidates for an update package: the user's preferred
-/// source first, with the other mirror as fallback when the URL belongs to a
-/// known MailX release host.
+/// The only download candidate for an update package: the URL itself when (and
+/// only when) it points at an asset of the Fork's own repository. Any other
+/// host or repository — including the upstream `GuqierMcl/MailX` — yields no
+/// candidate, so a manifest can never redirect the download elsewhere.
 pub(crate) fn download_candidates(
-    source: mailx_core::UpdateSource,
+    _source: mailx_core::UpdateSource,
     download_url: &str,
 ) -> Vec<String> {
-    let Some(suffix) = release_asset_suffix(download_url) else {
-        return vec![download_url.to_owned()];
-    };
-    let (primary, fallback) = match source {
-        mailx_core::UpdateSource::Github => {
-            (GITHUB_RELEASE_DOWNLOAD_PREFIX, CNB_RELEASE_DOWNLOAD_PREFIX)
-        }
-        mailx_core::UpdateSource::Cnb => {
-            (CNB_RELEASE_DOWNLOAD_PREFIX, GITHUB_RELEASE_DOWNLOAD_PREFIX)
-        }
-    };
-    vec![format!("{primary}{suffix}"), format!("{fallback}{suffix}")]
+    if release_asset_suffix(download_url).is_none() {
+        return Vec::new();
+    }
+    vec![download_url.to_owned()]
 }
 
 pub(crate) const PROGRESS_EMIT_GAP: Duration = Duration::from_millis(250);
@@ -560,59 +549,60 @@ mod tests {
     }
 
     #[test]
-    fn check_endpoints_try_selected_source_first_within_budget() {
-        assert_eq!(CHECK_ATTEMPT_TIMEOUT * 2, CHECK_TIMEOUT);
+    fn check_endpoints_only_consult_the_fork_repository_within_budget() {
+        assert_eq!(CHECK_ATTEMPT_TIMEOUT, CHECK_TIMEOUT);
         assert_eq!(DOWNLOAD_STALL_TIMEOUT, Duration::from_secs(15));
         assert_eq!(
             check_endpoints(mailx_core::UpdateSource::Github),
-            [GITHUB_MANIFEST_URL, CNB_MANIFEST_URL]
+            [FORK_MANIFEST_URL]
         );
+        // The legacy `cnb` preference does not reach a mirror any more.
         assert_eq!(
             check_endpoints(mailx_core::UpdateSource::Cnb),
-            [CNB_MANIFEST_URL, GITHUB_MANIFEST_URL]
+            [FORK_MANIFEST_URL]
         );
+        assert!(FORK_MANIFEST_URL.starts_with("https://github.com/zenxene/MailX/"));
+        assert!(!FORK_MANIFEST_URL.contains("GuqierMcl"));
+        assert!(!FORK_MANIFEST_URL.contains("cnb.cool"));
     }
 
     #[test]
-    fn download_candidates_and_mirror_identity_pair_github_and_cnb() {
-        let github = "https://github.com/GuqierMcl/MailX/releases/download/v0.8.0/MailX_0.8.0_windows-x64-setup.exe";
-        let cnb = "https://cnb.cool/NIEEX/MailX/-/releases/download/v0.8.0/MailX_0.8.0_windows-x64-setup.exe";
-        let other = "https://github.com/GuqierMcl/MailX/releases/download/v0.8.1/MailX_0.8.1_windows-x64-setup.exe";
-        assert!(same_release_asset_url(github, cnb));
-        assert!(same_release_asset_url(cnb, github));
-        assert!(!same_release_asset_url(github, other));
-        assert!(!same_release_asset_url(github, "../unexpected"));
+    fn download_candidates_accept_only_fork_release_assets_and_reject_upstream() {
+        let fork = "https://github.com/zenxene/MailX/releases/download/v0.8.0/MailX_0.8.0_windows-x64-setup.exe";
+        let fork_next = "https://github.com/zenxene/MailX/releases/download/v0.8.1/MailX_0.8.1_windows-x64-setup.exe";
+        let upstream = "https://github.com/GuqierMcl/MailX/releases/download/v0.8.0/MailX_0.8.0_windows-x64-setup.exe";
+        let cnb_mirror = "https://cnb.cool/NIEEX/MailX/-/releases/download/v0.8.0/MailX_0.8.0_windows-x64-setup.exe";
+        assert!(same_release_asset_url(fork, fork));
+        assert!(!same_release_asset_url(fork, fork_next));
+        assert!(!same_release_asset_url(fork, upstream));
+        assert!(!same_release_asset_url(fork, "../unexpected"));
 
-        assert_eq!(
-            download_candidates(mailx_core::UpdateSource::Github, github),
-            vec![github.to_owned(), cnb.to_owned()]
-        );
-        assert_eq!(
-            download_candidates(mailx_core::UpdateSource::Cnb, github),
-            vec![cnb.to_owned(), github.to_owned()]
-        );
-        assert_eq!(
-            download_candidates(mailx_core::UpdateSource::Github, cnb),
-            vec![github.to_owned(), cnb.to_owned()]
-        );
-        assert_eq!(
-            download_candidates(
-                mailx_core::UpdateSource::Cnb,
-                "https://example.invalid/package"
-            ),
-            vec!["https://example.invalid/package".to_owned()]
-        );
-        for bad in [
-            "https://github.com/GuqierMcl/MailX/releases/download/v0.8.0/../evil",
-            "https://github.com/GuqierMcl/MailX/releases/download/v0.8.0/%2e%2e/evil",
-            "https://github.com/GuqierMcl/MailX/releases/download/v0.8.0/foo%2Fbar.exe",
-            "https://github.com/GuqierMcl/MailX/releases/download/v0.8.0/with space.exe",
+        for source in [
+            mailx_core::UpdateSource::Github,
+            mailx_core::UpdateSource::Cnb,
         ] {
             assert_eq!(
-                download_candidates(mailx_core::UpdateSource::Cnb, bad),
-                vec![bad.to_owned()],
-                "{bad}"
+                download_candidates(source, fork),
+                vec![fork.to_owned()],
+                "{source:?}"
             );
+            // Upstream repository, its CNB mirror and arbitrary hosts are refused.
+            for rejected in [
+                upstream,
+                cnb_mirror,
+                "https://example.invalid/package",
+                "https://github.com/zenxene/MailX/releases/download/v0.8.0/../evil",
+                "https://github.com/zenxene/MailX/releases/download/v0.8.0/%2e%2e/evil",
+                "https://github.com/zenxene/MailX/releases/download/v0.8.0/foo%2Fbar.exe",
+                "https://github.com/zenxene/MailX/releases/download/v0.8.0/with space.exe",
+                "http://github.com/zenxene/MailX/releases/download/v0.8.0/pkg.exe",
+            ] {
+                assert_eq!(
+                    download_candidates(source, rejected),
+                    Vec::<String>::new(),
+                    "{rejected}"
+                );
+            }
         }
     }
 }

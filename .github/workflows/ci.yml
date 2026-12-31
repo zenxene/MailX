@@ -67,10 +67,10 @@ jobs:
       rust_packages: ${{ steps.filter.outputs.rust_packages }}
       code: ${{ steps.filter.outputs.kind == 'code' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       - id: filter
@@ -242,8 +242,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
@@ -265,8 +265,8 @@ jobs:
     env:
       ASTRO_TELEMETRY_DISABLED: "1"
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
@@ -285,8 +285,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
@@ -298,7 +298,7 @@ jobs:
       # differs between zlib builds even when the pixels are identical.
       - name: Restore TypeScript, ESLint and Vitest cache
         if: needs.changes.outputs.frontend == 'true'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             frontend/node_modules/.tmp
@@ -315,7 +315,7 @@ jobs:
         if: needs.changes.outputs.frontend == 'true'
       - name: Save TypeScript, ESLint and Vitest cache
         if: needs.changes.outputs.frontend == 'true' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             frontend/node_modules/.tmp
@@ -332,8 +332,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile --cwd mobile
@@ -374,7 +374,7 @@ jobs:
           fi
           echo "tests=$tests"
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Replay Windows touchpad contacts with MSVC
         if: runner.os == 'Windows'
         shell: cmd
@@ -385,7 +385,7 @@ jobs:
         run: bash scripts/install-linux-build-deps.sh
       # rustup reads rust-toolchain.toml and installs the pinned toolchain.
       - run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # Keep native artifacts from different Ubuntu releases separate. The
           # action's own key hashes only the dependencies, so a change to the
@@ -397,13 +397,13 @@ jobs:
           # short-lived branches do not push main's entries out of the quota.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # mold links the large test binaries several times faster than the default linker.
-      - uses: rui314/setup-mold@v1
+      - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
         if: runner.os == 'Linux'
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         if: steps.plan.outputs.tests != 'none'
         with:
           tool: cargo-nextest
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: runner.os != 'macOS' || needs.changes.outputs.desktop_matrix == 'true'
         with:
           bun-version-file: package.json
@@ -433,7 +433,7 @@ jobs:
           bun scripts/mcp-sidecar.mjs --placeholder
           cargo clippy -p mailx-desktop --locked --features portable --all-targets -- -D warnings
           cargo test -p mailx-desktop --locked --features portable storage_location::
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         if: runner.os == 'Linux' && needs.changes.outputs.mobile_ios == 'true'
         with:
           tool: cargo-ndk
@@ -482,7 +482,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build and smoke-check server Docker image
         run: |
           docker build -t mailx-server:ci-check .

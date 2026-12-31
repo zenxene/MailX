@@ -10,7 +10,7 @@
 | `outbox_send` | `action: retry, outboxId` | 唤醒已有 queued 任务，不生成第二项，不跳过撤销窗口；拒绝携带 `scheduledAt` |
 | `outbox_read` | `outboxId?`；不带时 `accountId?, states?[], limit?, cursor?` | 带 `outboxId` 返回 `item`（单个发送任务）；不带返回 `items[]` 与可选 `nextCursor`，默认 20、最大 100 |
 | `outbox_cancel` | `outboxId` | 仅取消 queued，返回更新后的任务 |
-| `draft_attachments` | `action: add`：`draftId, expectedRevision, (filePath | contentBase64 + fileName), inline?` | 从本机绝对路径或内联 base64 添加附件，返回新 revision 与附件元信息；`inline: true` 把图片存为内嵌图片并返回 `contentId`，非图片报 `unsupportedImage` |
+| `draft_attachments` | `action: add`：`draftId, expectedRevision, (filePath | contentBase64 + fileName), inline?` | 从本机绝对路径或内联 base64 添加附件，返回新 revision 与附件元信息（含 `source`：`localFile` / `embedded` / `forwarded`，本机文件另带原始 `sourceFileName`）；`inline: true` 把图片存为内嵌图片并返回 `contentId`，非图片报 `unsupportedImage` |
 | `draft_attachments` | `action: remove`：`draftId, expectedRevision, attachmentId` | 移除草稿附件（含内嵌图片行），返回新 revision 与 `removed` |
 
 对外名称带 `mailx_`。发送与重试共用一个工具，严格拒绝 action 不匹配的字段。发件箱结果只含 id、账号 / 草稿引用、`senderEmailAddress`、主题、显式 To/Cc/Bcc 中的最多三个收件人与显式收件人数、状态、尝试次数、时间（含定时发送的 `scheduledAt`）、人工处理结果及稳定错误类别 / SMTP 代码；不返回服务器原文、路径、MIME 或凭证。
@@ -19,8 +19,9 @@
 
 ## 授权与发送
 
-- 发送 / 重试需要 `mail:send`，发件箱读取需要 `outbox:read`，取消需要 `outbox:write`，附件增删需要 `draft:write`，添加本机文件另需 `files:read`。这些动作均加入本地 MCP 默认授权；内置 Agent 必须由宿主授予相应动作与账号范围。
-- 不增加发送开关、申请批准工具或 `confirmed` 参数。开启确认用短句说明可直接发信和读取本机文件作为附件，已开启的 MCP 升级后也获得这些能力。
+- 发送 / 重试需要 `mail:send`，发件箱读取需要 `outbox:read`，取消需要 `outbox:write`，附件增删需要 `draft:write`，添加本机文件另需 `files:read`。除 `files:read` 外，这些动作均加入本地 MCP 默认授权（`Grant::mcp_default()` 不含任何文件系统权限）；内置 Agent 不继承 `files:read`，其默认授权永远不含本机文件读取。
+- 本地 MCP 的 `files:read` 由独立高风险开关 `mcp.allowLocalFiles`（默认 `false`）控制：只有用户在设置中单独确认开启后才授予，并在运行中的 MCP 服务上实时生效（隐藏/显示 `draft_attachments` 的路径能力与调用拒绝一致）；关闭 MCP 总开关时同时重置为 `false`。
+- 不增加发送开关、申请批准工具或 `confirmed` 参数。开启确认用短句说明可直接发信；读取本机文件作为附件默认关闭，需要在设置中单独开启。
 - 调用方身份来自宿主。MCP / 模型不伪装成写信窗口；核心允许它们走正常入队流程；MainWindow 入队只来自主窗口内写信（发信设计 17.7）。`unknown` 的人工处理接口仍只接受用户 UI。
 - `send` 必须带 UUID 幂等键、草稿 ID 和当前 revision。重复键只重放同草稿同版本的任务，包括已发送后草稿已删除的情况；账号范围仍检查。内容不同不能复用键，并发重试也不能重复入队。
 - 用户正打开的草稿拒绝发送与附件修改，避免发送尚未保存的内容。核心复查 revision 与锁定状态，并冻结发件身份、收件人、正文和附件。
@@ -34,9 +35,9 @@
 
 ## 附件
 
-附件有两种输入方式，二选一互斥。`filePath` 读取 MailX 所在电脑上的普通文件，需要 `files:read`；`contentBase64` 直接带内联字节，必须同时给出 `fileName`，只需 `draft:write`，供拿不到宿主机路径的远程 MCP 客户端使用。两种方式都把内容复制进现有 blob 存储，同样经过草稿编辑状态与账号附件限额校验，沿用单封合计 20 MiB / 20 个附件限制。`filePath` 拒绝 URL、UNC、设备路径、目录与特殊文件；`fileName` 只影响展示名，由核心清理。结果与错误不回传本机路径。`contentBase64` 受单条传输消息大小约束（本地 stdio 上限 32 MiB）；客户端与 MailX 同机时大文件应改用 `filePath`。
+附件有两种输入方式，二选一互斥。`filePath` 读取 MailX 所在电脑上的普通文件，需要 `files:read`（本地 MCP 须先开启 `mcp.allowLocalFiles`，内置 Agent 默认不持有该动作）；`contentBase64` 直接带内联字节，必须同时给出 `fileName`，只需 `draft:write`，供拿不到宿主机路径的远程 MCP 客户端使用。两种方式都把内容复制进现有 blob 存储，同样经过草稿编辑状态与账号附件限额校验，沿用单封合计 20 MiB / 20 个附件限制。`filePath` 拒绝 URL、UNC、设备路径、目录与特殊文件，并拒绝隐藏文件 / 目录（如 `.ssh`、`.aws`、`.env`）以及系统私有目录（`Library`、`AppData` 等）；自定义 `fileName` 只能重命名，不能更改扩展名（不区分大小写，无扩展名的文件仍无扩展名）。`fileName` 由核心清理后只影响展示名。结果与错误不回传本机路径，但会返回来源类型 `source` 与本机原始文件名 `sourceFileName`，供确认卡与审计使用。`contentBase64` 受单条传输消息大小约束（本地 stdio 上限 32 MiB）；客户端与 MailX 同机且用户已开启本机文件许可时，大文件可改用 `filePath`。
 
-来源由宿主主体决定为 mcp / ai，不可由输入伪造；桌面文件和转发附件仍为 user / forwarded。`draft_read.attachments` 补充稳定 id 和 origin，供后续移除。修改增加 revision，已锁定或用户正打开的草稿拒绝修改；本批只管理普通附件，内嵌图片沿用现有写信窗口流程。
+来源由宿主主体决定为 mcp / ai，不可由输入伪造；桌面文件和转发附件仍为 user / forwarded。`draft_read.attachments` 补充稳定 id、origin、`source`（localFile / embedded / forwarded）与本机文件名 `sourceFileName`，供后续移除与核对。发送确认卡列出全部附件（含内嵌图片），并标注来源类型、原始文件名与添加者。修改增加 revision，已锁定或用户正打开的草稿拒绝修改；本批只管理普通附件，内嵌图片沿用现有写信窗口流程。
 
 ## 验证
 

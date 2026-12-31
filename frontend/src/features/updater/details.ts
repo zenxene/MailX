@@ -4,7 +4,7 @@ import { downloadPercent, type UpdateFailureStage, type UpdateSnapshot } from '.
 
 /** Where the release page lives; the "view on GitHub" link under the notes. */
 export function releaseUrl(version: string): string {
-  return `https://github.com/GuqierMcl/MailX/releases/tag/v${encodeURIComponent(version)}`
+  return `https://github.com/zenxene/MailX/releases/tag/v${encodeURIComponent(version)}`
 }
 
 export function releaseDate(date: number | null, locale = i18n.language): string | null {

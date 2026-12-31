@@ -88,7 +88,7 @@ describe('the self-hosted Web update notice', () => {
     }
 
     await userEvent.click(within(dialog).getByRole('button', { name: '在 GitHub 查看' }))
-    expect(client.openExternalLink).toHaveBeenCalledWith('https://github.com/GuqierMcl/MailX/releases/tag/v0.10.0')
+    expect(client.openExternalLink).toHaveBeenCalledWith('https://github.com/zenxene/MailX/releases/tag/v0.10.0')
     expect(client.downloadUpdate).not.toHaveBeenCalled()
     expect(client.restartToUpdate).not.toHaveBeenCalled()
     expect(client.checkForUpdates).not.toHaveBeenCalled()

@@ -846,7 +846,7 @@ fn execute(
         } else {
             DraftSource::Missing
         };
-        if policy::classify(&call.name, &settings, source) == Decision::Ask {
+        if policy::classify_call(&call.name, &call.arguments, &settings, source) == Decision::Ask {
             return match confirm::build(&inner.core, &grant, &call.name, &call.arguments, seen) {
                 Ok(request) => Step::Ask(Box::new(request)),
                 // The record is missing, out of scope, invalid, or forbidden:

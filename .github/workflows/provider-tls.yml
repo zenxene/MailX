@@ -49,7 +49,7 @@ jobs:
           { echo "RUSTUP_HOME=$RUSTUP_HOME"; echo "CARGO_HOME=$CARGO_HOME"; } >> "$GITHUB_ENV"
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
           cat /etc/crypto-policies/state/current || true
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Linux build dependencies
         if: runner.os == 'Linux' && !matrix.container
         timeout-minutes: 20

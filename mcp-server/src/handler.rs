@@ -92,7 +92,7 @@ impl ServerHandler for MailxMcp {
                 connection_id: self.connection_id.clone(),
                 client_name,
             },
-            Grant::mcp_for(self.shared.allows_trash()),
+            Grant::mcp_for(self.shared.allows_trash(), self.shared.allows_local_files()),
             format!("{}:{:?}", self.connection_id, context.id),
         );
         Ok(ListToolsResult {
@@ -127,7 +127,7 @@ impl ServerHandler for MailxMcp {
                 connection_id: self.connection_id.clone(),
                 client_name,
             },
-            Grant::mcp_for(self.shared.allows_trash()),
+            Grant::mcp_for(self.shared.allows_trash(), self.shared.allows_local_files()),
             format!("{}:{:?}", self.connection_id, context.id),
         );
         let input = Value::Object(request.arguments.unwrap_or_default());

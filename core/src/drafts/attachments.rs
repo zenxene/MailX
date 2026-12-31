@@ -46,6 +46,38 @@ impl AttachmentOrigin {
     }
 }
 
+/// Where an attachment's bytes came from. Persisted so confirmation cards can
+/// tell the user whether bytes were read from a local file path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AttachmentSource {
+    /// Bytes handed directly to the core (composer picker, `contentBase64`).
+    Embedded,
+    /// Read from a local file path by a tool call (`filePath`).
+    LocalFile,
+    /// Carried over from the original message by a forward.
+    Forwarded,
+}
+
+impl AttachmentSource {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Embedded => "embedded",
+            Self::LocalFile => "local_file",
+            Self::Forwarded => "forwarded",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "embedded" => Some(Self::Embedded),
+            "local_file" => Some(Self::LocalFile),
+            "forwarded" => Some(Self::Forwarded),
+            _ => None,
+        }
+    }
+}
+
 /// An inline image just stored for a draft: what the body's
 /// `<img src="cid:…">` needs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -75,6 +107,15 @@ pub struct DraftAttachmentSummary {
     /// A regular attachment a template brought in; switching templates
     /// replaces it.
     pub from_template: bool,
+    /// Where the bytes came from. Rows created before provenance was tracked
+    /// read as `embedded` from the database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<AttachmentSource>,
+    /// The original file name on disk when `source` is `local_file`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_file_name: Option<String>,
 }
 
 /// What a draft may carry, resolved per account.

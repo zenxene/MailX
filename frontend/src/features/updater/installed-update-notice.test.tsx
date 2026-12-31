@@ -49,7 +49,7 @@ describe('installed update notice', () => {
     expect(client.acknowledgeUpdateInstalled).toHaveBeenCalledTimes(1)
 
     await userEvent.click(within(notice).getByRole('button', { name: '更新说明' }))
-    expect(client.openExternalLink).toHaveBeenCalledExactlyOnceWith('https://github.com/GuqierMcl/MailX/releases/tag/v0.2.0')
+    expect(client.openExternalLink).toHaveBeenCalledExactlyOnceWith('https://github.com/zenxene/MailX/releases/tag/v0.2.0')
   })
 
   it('does not present or acknowledge while in the background, even on a late focused snapshot', async () => {
@@ -105,6 +105,6 @@ describe('installed update notice', () => {
     expect(within(modal).queryByText(/Faster sync/)).not.toBeInTheDocument()
 
     await userEvent.click(within(modal).getByRole('button', { name: '在 GitHub 查看' }))
-    expect(client.openExternalLink).toHaveBeenCalledExactlyOnceWith('https://github.com/GuqierMcl/MailX/releases/tag/v0.2.0')
+    expect(client.openExternalLink).toHaveBeenCalledExactlyOnceWith('https://github.com/zenxene/MailX/releases/tag/v0.2.0')
   })
 })

@@ -1897,6 +1897,10 @@ pub struct McpSettings {
     /// Lets connected MCP clients move mail to Trash (never permanent delete).
     /// Off until the user explicitly turns it on in Settings.
     pub allow_trash: bool,
+    /// Lets connected MCP clients add a local file path as a draft attachment
+    /// (`files:read`). A separate high-risk grant, off by default and cleared
+    /// whenever MCP is toggled.
+    pub allow_local_files: bool,
 }
 
 impl ComposeSettings {
@@ -1918,7 +1922,9 @@ pub enum CloseBehavior {
     Quit,
 }
 
-/// Preferred host for desktop update checks and downloads; the other acts as fallback.
+/// Legacy update-source preference kept so older settings files still parse.
+/// Fork builds have exactly one update source (their own repository), and
+/// `mailx_core::updater::check_endpoints` ignores this value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateSource {
@@ -1947,8 +1953,8 @@ pub struct GeneralSettings {
     /// Download new versions automatically and install on a normal application
     /// exit. Update checks always run; the desktop never restarts by itself.
     pub auto_update: bool,
-    /// Preferred host for desktop update checks and downloads (`github` by
-    /// default, or `cnb` mirror); the other source acts as fallback.
+    /// Legacy preference for the upstream mirror selector; Fork builds only
+    /// update from their own repository and ignore it (see `updater`).
     pub update_source: UpdateSource,
     /// Ask until the user chooses whether closing should keep MailX running.
     /// The desktop host applies platform and tray availability constraints.
@@ -3200,6 +3206,7 @@ impl SettingsStore {
         let mut settings = state.settings.clone();
         settings.mcp.enabled = enabled;
         settings.mcp.allow_trash = false;
+        settings.mcp.allow_local_files = false;
         write_file(&self.directory, &settings)?;
         *state = State {
             revision: state.revision.saturating_add(1),
@@ -3220,6 +3227,30 @@ impl SettingsStore {
             return Err(AppError::new(ErrorCode::Conflict));
         }
         settings.mcp.allow_trash = allow_trash;
+        write_file(&self.directory, &settings)?;
+        *state = State {
+            revision: state.revision.saturating_add(1),
+            settings,
+            stored: true,
+            recovered: false,
+        };
+        Ok(state.snapshot(self.system_locale))
+    }
+
+    /// Turns MCP local-file reading on or off (adding a local path as a draft
+    /// attachment). Only the desktop host's dedicated command changes it;
+    /// `patch` and `update` keep the stored value. Enabling requires
+    /// `mcp.enabled` to be on; disabling is always permitted.
+    pub fn set_mcp_allow_local_files(
+        &self,
+        allow_local_files: bool,
+    ) -> Result<SettingsSnapshot, AppError> {
+        let mut state = self.state.lock().map_err(|_| storage_error())?;
+        let mut settings = state.settings.clone();
+        if allow_local_files && !settings.mcp.enabled {
+            return Err(AppError::new(ErrorCode::Conflict));
+        }
+        settings.mcp.allow_local_files = allow_local_files;
         write_file(&self.directory, &settings)?;
         *state = State {
             revision: state.revision.saturating_add(1),

@@ -8,11 +8,11 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::{Storage, bodies::StoredBlob, outbox::live_for_draft};
 use crate::drafts::body::referenced_cids;
 use crate::{
-    AppError, AttachmentOrigin, AttachmentPolicy, Draft, DraftAttachmentSummary, ErrorCode,
+    AppError, AttachmentOrigin, AttachmentPolicy, AttachmentSource, Draft, DraftAttachmentSummary,
+    ErrorCode,
 };
 
-const COLUMNS: &str =
-    "id, file_name, media_type, size, blob_hash, origin, inline, content_id, from_template";
+const COLUMNS: &str = "id, file_name, media_type, size, blob_hash, origin, inline, content_id, from_template, source, source_file_name";
 
 pub(crate) struct NewAttachment<'a> {
     pub id: &'a str,
@@ -24,6 +24,10 @@ pub(crate) struct NewAttachment<'a> {
     pub origin: AttachmentOrigin,
     /// Brought in by a template; switching templates replaces it.
     pub from_template: bool,
+    /// Where the bytes came from (local file path, embedded, forwarded).
+    pub source: AttachmentSource,
+    /// Original file name on disk when `source` is `AttachmentSource::LocalFile`.
+    pub source_file_name: Option<&'a str>,
 }
 
 /// An attachment together with the blob holding its bytes.
@@ -34,6 +38,7 @@ pub(crate) struct AttachmentFile {
 
 fn parse(row: &Row<'_>) -> rusqlite::Result<AttachmentFile> {
     let origin: String = row.get(5)?;
+    let source: String = row.get(9)?;
     let size = u64::try_from(row.get::<_, i64>(3)?).map_err(|_| rusqlite::Error::InvalidQuery)?;
     Ok(AttachmentFile {
         summary: DraftAttachmentSummary {
@@ -45,6 +50,8 @@ fn parse(row: &Row<'_>) -> rusqlite::Result<AttachmentFile> {
             inline: row.get(6)?,
             content_id: row.get(7)?,
             from_template: row.get(8)?,
+            source: Some(AttachmentSource::parse(&source).ok_or(rusqlite::Error::InvalidQuery)?),
+            source_file_name: row.get(10)?,
         },
         blob: StoredBlob {
             sha256: row.get(4)?,
@@ -212,8 +219,8 @@ impl Storage {
             tx.execute(
                 "INSERT INTO draft_attachments
                     (draft_id, id, file_name, media_type, size, blob_hash, inline, content_id,
-                     origin, created_at, from_template)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                     origin, created_at, from_template, source, source_file_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     draft_id,
                     attachment.id,
@@ -226,6 +233,8 @@ impl Storage {
                     attachment.origin.as_str(),
                     now,
                     attachment.from_template,
+                    attachment.source.as_str(),
+                    attachment.source_file_name,
                 ],
             )?;
         }

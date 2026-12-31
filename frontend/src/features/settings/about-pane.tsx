@@ -5,7 +5,7 @@ import { ArrowRight01Icon, ArrowUpRight01Icon, Bug01Icon, BulbIcon, GithubIcon, 
 import { Button } from '@/components/ui/button'
 import { ErrorNotice } from '@/components/error-notice'
 import { FieldGroup } from '@/components/ui/field'
-import { AutoUpdateRow, InstalledReleaseNotesButton, UpdateSourceRow, UpdateStatusRow } from '@/features/updater/about-updates'
+import { AutoUpdateRow, InstalledReleaseNotesButton, UpdateStatusRow } from '@/features/updater/about-updates'
 import { appLogoUrl, cachedAppearance } from '@/lib/appearance'
 import { supports, transport } from '@/lib/host'
 import type { MailxClient } from '@/lib/mailx-client'
@@ -63,7 +63,6 @@ export function AboutPane({ client, onReplayOnboarding, onOpenDiagnostics }: {
           <div className={`${SETTINGS_CARD_CLASS} px-4`}>
             <FieldGroup className="settings-group-body gap-0">
               <UpdateStatusRow client={client} />
-              <UpdateSourceRow client={client} />
               <AutoUpdateRow client={client} />
             </FieldGroup>
           </div>

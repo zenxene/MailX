@@ -103,8 +103,8 @@ pub use contacts::{
     UpsertContactInput, VcardExportResult, VcardImportResult,
 };
 pub use drafts::attachments::{
-    AddAttachmentRequest, AttachmentOrigin, AttachmentPolicy, DraftAttachmentSummary, InlineImage,
-    RemoveAttachmentRequest,
+    AddAttachmentRequest, AttachmentOrigin, AttachmentPolicy, AttachmentSource,
+    DraftAttachmentSummary, InlineImage, RemoveAttachmentRequest,
 };
 pub use drafts::mailto::{MailtoPrefill, parse_mailto_url};
 pub use drafts::signatures::{

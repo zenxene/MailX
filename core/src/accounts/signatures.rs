@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{AccountService, new_id, now, validate_uuid};
 use crate::{
-    AppError, AttachmentOrigin, Draft, DraftKind, ErrorCode,
+    AppError, AttachmentOrigin, AttachmentSource, Draft, DraftKind, ErrorCode,
     drafts::{
         attachments::sanitize_file_name,
         body::{
@@ -382,6 +382,8 @@ impl AccountService {
                 blob: &img.blob,
                 origin: AttachmentOrigin::User,
                 from_template: false,
+                source: AttachmentSource::Embedded,
+                source_file_name: None,
             })
             .collect();
         self.storage.apply_draft_signature(

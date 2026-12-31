@@ -83,8 +83,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIwREUwOEM5RUQ5RUE4RTkKUldUcHFKN3R5UWplc0s3WjdwUGRCNDlXTnFWdjcxQmN4c3UzeXpveVpFeHB2dlRxYWFHVzl3c0EK",
-      "endpoints": ["https://github.com/GuqierMcl/MailX/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA2MjJGQ0RDQTRDQjk5OTQKUldTVW1jdWszUHdpQmpXNG5jRzY2VWkxRUZpVmlEd3NkNWFLRlFYejhPSlVYeGp4d1lvVGRpakkK",
+      "endpoints": ["https://github.com/zenxene/MailX/releases/latest/download/latest.json"],
       "windows": {
         "installMode": "passive"
       }

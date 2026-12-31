@@ -127,8 +127,11 @@ impl Grant {
         }
     }
 
-    /// Local MCP grant for all supported tools in every account.
-    /// Deleting received mail is not a tool capability.
+    /// Default grant shared by local MCP and the built-in assistant: every
+    /// mail, draft and outbox action in every account, but **no** host
+    /// filesystem access. `files:read` (adding a local path as an attachment)
+    /// and `files:write` (exporting an attachment) are never granted by
+    /// default; callers must opt in explicitly.
     pub fn mcp_default() -> Self {
         Self::new(
             AccountScope::All,
@@ -142,7 +145,6 @@ impl Grant {
                 Action::MailSend,
                 Action::OutboxRead,
                 Action::OutboxWrite,
-                Action::FilesRead,
                 Action::FilesWrite,
                 Action::DraftCreate,
                 Action::DraftWrite,
@@ -150,11 +152,16 @@ impl Grant {
         )
     }
 
-    /// Local MCP grant parameterized by whether moving mail to Trash is allowed.
-    pub fn mcp_for(allow_trash: bool) -> Self {
+    /// Local MCP grant parameterized by whether moving mail to Trash is
+    /// allowed and whether the user separately allowed reading local files as
+    /// attachments (`files:read`, off by default; its own high-risk switch).
+    pub fn mcp_for(allow_trash: bool, allow_local_files: bool) -> Self {
         let mut grant = Self::mcp_default();
         if allow_trash {
             grant.actions.insert(Action::MailTrash);
+        }
+        if allow_local_files {
+            grant.actions.insert(Action::FilesRead);
         }
         grant
     }
@@ -166,7 +173,7 @@ impl Grant {
     pub fn remote_mcp_for(allow_trash: bool) -> Self {
         Self::new(
             AccountScope::All,
-            Self::mcp_for(allow_trash)
+            Self::mcp_for(allow_trash, false)
                 .actions
                 .into_iter()
                 .filter(|action| !matches!(action, Action::FilesRead | Action::FilesWrite)),

@@ -3592,6 +3592,30 @@ impl MailxCore {
         Ok(draft)
     }
 
+    /// Like [`Self::add_attachment_with_origin`], also recording where the
+    /// bytes came from and (for a local file) the original file name on disk.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_attachment_with_provenance(
+        &self,
+        request: AddAttachmentRequest,
+        bytes: &[u8],
+        origin: AttachmentOrigin,
+        inline: bool,
+        source: crate::AttachmentSource,
+        source_file_name: Option<&str>,
+    ) -> Result<Draft, AppError> {
+        let draft = self.accounts()?.add_attachment_with_provenance(
+            request,
+            bytes,
+            origin,
+            inline,
+            source,
+            source_file_name,
+        )?;
+        self.announce_draft(&draft, DraftChange::Updated);
+        Ok(draft)
+    }
+
     /// Whether `add_inline_images` would accept these bytes, so a caller can
     /// attach the ones it refuses instead of failing the whole batch.
     pub fn inline_image_supported(bytes: &[u8]) -> bool {

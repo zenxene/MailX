@@ -873,7 +873,7 @@ fn snapshot_serializes_as_camel_case_for_the_frontend() {
                 "now": { "arrangement": "auto", "order": [], "hidden": [], "ambientMode": "full" },
                 "profiles": { "profiles": [], "activeProfileId": null, "shortcutSlots": [] },
                 "compose": { "defaultAccountId": "", "undoSendSeconds": 0, "openMode": "window", "autoSaveContacts": false, "autoSaveContactsPromptDismissed": false, "collapseHeader": true, "signatureDivider": true },
-                "mcp": { "enabled": false, "allowTrash": false },
+                "mcp": { "enabled": false, "allowTrash": false, "allowLocalFiles": false },
                 "assistant": {
                     "enabled": true,
                     "model": null,
@@ -3735,6 +3735,59 @@ fn mcp_allow_trash_is_off_by_default_and_only_its_own_setter_changes_it() {
     let enabled_clean = stale_again.set_mcp_enabled(true).unwrap();
     assert!(enabled_clean.settings.mcp.enabled);
     assert!(!enabled_clean.settings.mcp.allow_trash);
+}
+
+#[test]
+fn mcp_allow_local_files_is_a_separate_off_by_default_switch() {
+    let directory = TempDir::new().unwrap();
+    let store = SettingsStore::open(directory.path()).unwrap();
+    let initial = store.get().unwrap();
+    assert!(!initial.settings.mcp.allow_local_files);
+    assert!(!initial.settings.mcp.allow_trash);
+
+    // Cannot enable while MCP is off.
+    let denied = store.set_mcp_allow_local_files(true).unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Conflict);
+    assert_eq!(store.get().unwrap(), initial);
+
+    let _ = store.set_mcp_enabled(true).unwrap();
+    let allowed = store.set_mcp_allow_local_files(true).unwrap();
+    assert!(allowed.settings.mcp.allow_local_files);
+    // Turning a different grant on does not touch this one.
+    let _ = store.set_mcp_allow_trash(true).unwrap();
+    assert!(store.get().unwrap().settings.mcp.allow_local_files);
+
+    // A whole-object save from the UI cannot flip it off; reopening keeps it.
+    let mut sent = store.get().unwrap().settings.clone();
+    sent.mcp.allow_local_files = false;
+    assert!(store.update(sent).unwrap().settings.mcp.allow_local_files);
+    let reopened = SettingsStore::open(directory.path())
+        .unwrap()
+        .get()
+        .unwrap();
+    assert!(reopened.settings.mcp.allow_local_files);
+
+    // Turning MCP off clears both high-risk grants; re-enabling starts clean.
+    let off = store.set_mcp_enabled(false).unwrap();
+    assert!(!off.settings.mcp.enabled);
+    assert!(!off.settings.mcp.allow_local_files);
+    assert!(!off.settings.mcp.allow_trash);
+    let on = store.set_mcp_enabled(true).unwrap();
+    assert!(on.settings.mcp.enabled);
+    assert!(!on.settings.mcp.allow_local_files);
+
+    // Legacy settings.json without the key loads with false.
+    let legacy_dir = TempDir::new().unwrap();
+    fs::write(
+        legacy_dir.path().join(SETTINGS_FILE_NAME),
+        r#"{"version":1,"settings":{"mcp":{"enabled":true}}}"#,
+    )
+    .unwrap();
+    let legacy = SettingsStore::open(legacy_dir.path())
+        .unwrap()
+        .get()
+        .unwrap();
+    assert!(legacy.settings.mcp.enabled && !legacy.settings.mcp.allow_local_files);
 }
 
 fn translation(edit: impl FnOnce(&mut TranslationSettings)) -> TranslationSettings {

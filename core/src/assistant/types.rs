@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::{
-    DraftOrigin, ErrorCode, MailAddress,
+    AttachmentOrigin, AttachmentSource, DraftOrigin, ErrorCode, MailAddress,
     settings::{SummaryLanguage, SummaryStyle},
 };
 
@@ -575,6 +575,17 @@ pub struct ConfirmAttachment {
     pub file_name: String,
     #[ts(type = "number")]
     pub size: u64,
+    /// Who put this attachment on the draft (user, forwarded, MCP, AI).
+    pub origin: AttachmentOrigin,
+    /// Where the bytes came from (a local file path, embedded bytes, a forward).
+    pub source: AttachmentSource,
+    /// The original file name on disk when `source` is `localFile`, so a
+    /// display rename cannot hide what was actually read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source_file_name: Option<String>,
+    /// Inline images referenced by the body are listed too, marked as inline.
+    pub inline: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -649,8 +660,11 @@ pub enum ConfirmDraftChange {
         fields: Vec<String>,
     },
     Delete,
+    /// `file_name` is the real source file name for a local-file add and the
+    /// sanitized display name for embedded bytes; `source` says which.
     AttachmentAdded {
         file_name: String,
+        source: AttachmentSource,
     },
     AttachmentRemoved {
         file_name: String,

@@ -1423,7 +1423,7 @@ async fn mcp_move_checks_scope_and_source_before_queuing_and_reports_pending() {
 async fn mcp_trash_requires_opt_in_and_never_permanently_deletes() {
     let f = fx_real(3);
     file_into_trash_and_junk(&f);
-    let trash_ctx = with_grant(mcp(), Grant::mcp_for(true));
+    let trash_ctx = with_grant(mcp(), Grant::mcp_for(true, false));
 
     // Hidden and refused under default MCP grant.
     assert!(
@@ -1447,7 +1447,7 @@ async fn mcp_trash_requires_opt_in_and_never_permanently_deletes() {
     assert_eq!(descriptor.required_actions, [Action::MailTrash]);
     assert!(
         !f.tools
-            .list_for(&with_grant(agent(), Grant::mcp_for(true)))
+            .list_for(&with_grant(agent(), Grant::mcp_for(true, false)))
             .iter()
             .any(|t| t.id == "mail_trash")
     );

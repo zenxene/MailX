@@ -428,6 +428,7 @@ fn main() {
         DraftTemplateSelection,
         DraftTemplateRecipients,
         AttachmentOrigin,
+        AttachmentSource,
         AttachmentPolicy,
         OutboxState,
         SentCopyStatus,

@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use super::drafts::{DraftAttachmentInfo, ensure_editable, load_draft};
 use super::{Action, Annotations, Audience, AudiencePolicy, Principal, ToolCall, ToolError};
 use super::{ToolErrorCode, ToolSpec, Tools};
-use crate::{AddAttachmentRequest, AttachmentOrigin, Draft, RemoveAttachmentRequest};
+use crate::{
+    AddAttachmentRequest, AttachmentOrigin, AttachmentSource, Draft, RemoveAttachmentRequest,
+};
 
 const MAX_PATH_CHARS: usize = 4096;
 const MAX_FILE_NAME_CHARS: usize = 255;
@@ -583,7 +585,16 @@ fn add_attachment_base64(
     if (bytes.len() as u64) > limit {
         return Err(ToolError::new(ToolErrorCode::AttachmentTooLarge));
     }
-    commit_added_attachment(call, &current, expected_revision, file_name, &bytes, inline)
+    commit_added_attachment(
+        call,
+        &current,
+        expected_revision,
+        file_name,
+        &bytes,
+        inline,
+        AttachmentSource::Embedded,
+        None,
+    )
 }
 
 fn add_attachment(
@@ -592,13 +603,19 @@ fn add_attachment(
 ) -> Result<AddDraftAttachmentOutput, ToolError> {
     let current = editable_draft(call, &input.draft_id, input.expected_revision)?;
     let path = validate_path(&input.file_path)?;
+    let source_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| ToolError::invalid("filePath", "missing file name"))?;
     let name = match input.file_name {
-        Some(name) if !name.is_empty() && name.chars().count() <= MAX_FILE_NAME_CHARS => name,
-        Some(_) => return Err(ToolError::invalid("fileName", "invalid name")),
-        None => path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .ok_or_else(|| ToolError::invalid("filePath", "missing file name"))?,
+        Some(name) => {
+            if name.is_empty() || name.chars().count() > MAX_FILE_NAME_CHARS {
+                return Err(ToolError::invalid("fileName", "invalid name"));
+            }
+            ensure_same_extension(&name, &source_name)?;
+            name
+        }
+        None => source_name.clone(),
     };
     let limit = call
         .core
@@ -615,9 +632,12 @@ fn add_attachment(
         name,
         &bytes,
         input.inline.unwrap_or(false),
+        AttachmentSource::LocalFile,
+        Some(&source_name),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn commit_added_attachment(
     call: &ToolCall<'_>,
     current: &Draft,
@@ -625,20 +645,24 @@ fn commit_added_attachment(
     file_name: String,
     bytes: &[u8],
     inline: bool,
+    source: AttachmentSource,
+    source_file_name: Option<&str>,
 ) -> Result<AddDraftAttachmentOutput, ToolError> {
     let origin = match call.ctx.principal {
         Principal::LocalMcp { .. } => AttachmentOrigin::Mcp,
         Principal::BuiltinAgent { .. } => AttachmentOrigin::Ai,
     };
-    let updated = call.core.add_attachment_with_origin(
+    let updated = call.core.add_attachment_with_provenance(
         AddAttachmentRequest {
             draft_id: current.id.clone(),
             expected_revision,
             file_name,
         },
         bytes,
-        inline,
         origin,
+        inline,
+        source,
+        source_file_name,
     )?;
     let added = updated
         .attachments
@@ -662,6 +686,8 @@ fn commit_added_attachment(
             inline: added.inline,
             content_id: added.content_id.clone(),
             origin: added.origin,
+            source: added.source.unwrap_or(AttachmentSource::Embedded),
+            source_file_name: added.source_file_name.clone(),
         },
     })
 }
@@ -714,7 +740,61 @@ fn validate_path(value: &str) -> Result<&Path, ToolError> {
             return Err(ToolError::invalid("filePath", "expected an absolute local file path"));
         }
     }
+    reject_sensitive_path(path)?;
     Ok(path)
+}
+
+/// Hidden files and directories (`.ssh`, `.aws`, `.env`, …) and the operating
+/// system's private profile data directories are never attachment sources: a
+/// path there is far more likely to be a credential store than a document the
+/// user meant to send.
+fn reject_sensitive_path(path: &Path) -> Result<(), ToolError> {
+    use std::path::Component;
+    for component in path.components() {
+        let Component::Normal(part) = component else {
+            continue;
+        };
+        let name = part.to_string_lossy();
+        let lower = name.to_ascii_lowercase();
+        if name.starts_with('.')
+            || matches!(
+                lower.as_str(),
+                "library" | "appdata" | "application data" | "keychains"
+            )
+        {
+            return Err(ToolError::invalid(
+                "filePath",
+                "hidden or protected locations are not allowed",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A display `fileName` may rename a local file, but it may not change the
+/// extension: `id_rsa` cannot be sent as `invoice.txt` and `notes.txt` cannot
+/// pose as `notes.pdf`. The comparison is case-insensitive and a file
+/// without an extension keeps having none.
+fn ensure_same_extension(display: &str, source: &str) -> Result<(), ToolError> {
+    // The core keeps only the last path component of a display name; compare
+    // what will actually be shown, so `../../final.txt` counts as `final.txt`.
+    let base = display.rsplit(['/', '\\']).next().unwrap_or(display).trim();
+    if base.is_empty() || base == "." || base == ".." {
+        return Err(ToolError::invalid("fileName", "invalid name"));
+    }
+    let extension = |name: &str| {
+        Path::new(name)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase())
+    };
+    if extension(base) != extension(source) {
+        return Err(ToolError::invalid(
+            "fileName",
+            "the extension must match the source file",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(windows)]

@@ -675,22 +675,24 @@ mod tests {
     }
 
     #[test]
-    fn verified_package_reuses_cache_across_github_and_cnb_mirrors() {
+    fn verified_package_reuses_cache_for_the_same_fork_asset_only() {
         let directory = tempfile::tempdir().unwrap();
         let cache = Cache::new(directory.path().into());
-        let github = update_with_url(
+        let fork = update_with_url(
+            "https://github.com/zenxene/MailX/releases/download/v2.0.0/MailX_2.0.0_windows-x64-setup.exe",
+        );
+        let upstream = update_with_url(
             "https://github.com/GuqierMcl/MailX/releases/download/v2.0.0/MailX_2.0.0_windows-x64-setup.exe",
         );
-        let cnb = update_with_url(
-            "https://cnb.cool/NIEEX/MailX/-/releases/download/v2.0.0/MailX_2.0.0_windows-x64-setup.exe",
-        );
         let different = update_with_url(
-            "https://cnb.cool/NIEEX/MailX/-/releases/download/v2.0.1/MailX_2.0.1_windows-x64-setup.exe",
+            "https://github.com/zenxene/MailX/releases/download/v2.0.1/MailX_2.0.1_windows-x64-setup.exe",
         );
-        cache.store(&github, b"test", true).unwrap();
-        let loaded = cache.load(&cnb).unwrap().unwrap();
+        cache.store(&fork, b"test", true).unwrap();
+        let loaded = cache.load(&fork).unwrap().unwrap();
         assert_eq!(loaded.bytes, b"test");
         assert!(loaded.manual);
+        // Another repository or another version never reuses this package.
+        assert!(cache.load(&upstream).unwrap().is_none());
         assert!(cache.load(&different).unwrap().is_none());
     }
 }

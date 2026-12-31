@@ -362,7 +362,7 @@ describe('MCP settings page', () => {
     client.getSettings.mockImplementation(async () => ({
       ...base,
       revision,
-      settings: { ...base.settings, mcp: { enabled: false, allowTrash } },
+      settings: { ...base.settings, mcp: { enabled: false, allowTrash, allowLocalFiles: false } },
     }))
     client.setMcpAllowTrash.mockImplementation(async (next) => {
       allowTrash = next
@@ -443,5 +443,33 @@ describe('MCP settings page', () => {
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('/data/mcp-discovery.json'))
     await userEvent.click(screen.getByRole('button', { name: '复制程序路径' }))
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('/opt/MailX/mailx-mcp'))
+  })
+
+  it('keeps local-file attachment permission off by default, confirms before enabling, and shows a notice', async () => {
+    const { client } = renderMcp()
+    const mcpToggle = await screen.findByRole('switch', { name: '开启 MCP 服务器' })
+    const localToggle = screen.getByRole('switch', { name: '允许外部 Agent 读取本机文件作为附件' })
+    expect(localToggle).not.toBeChecked()
+    expect(localToggle).toHaveAttribute('aria-disabled', 'true')
+
+    await userEvent.click(mcpToggle)
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '开启' }))
+    await waitFor(() => expect(localToggle).not.toHaveAttribute('aria-disabled', 'true'))
+
+    await userEvent.click(localToggle)
+    const confirm = await screen.findByRole('alertdialog')
+    expect(confirm).toHaveTextContent('本机文件')
+    expect(confirm).toHaveTextContent('隐藏目录和系统敏感目录')
+    expect(confirm).toHaveTextContent('不能更改扩展名')
+    expect(client.setMcpAllowLocalFiles).not.toHaveBeenCalled()
+    await userEvent.click(within(confirm).getByRole('button', { name: '允许读取本机文件' }))
+    await waitFor(() => expect(client.setMcpAllowLocalFiles).toHaveBeenCalledWith(true))
+    await waitFor(() => expect(localToggle).toBeChecked())
+    expect(await screen.findByRole('note')).toHaveTextContent('当前已允许已连接的外部程序把本机文件加入草稿附件')
+
+    await userEvent.click(localToggle)
+    await waitFor(() => expect(client.setMcpAllowLocalFiles).toHaveBeenLastCalledWith(false))
+    await waitFor(() => expect(localToggle).not.toBeChecked())
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
   })
 })

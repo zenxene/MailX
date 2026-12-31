@@ -14,20 +14,22 @@ pub const NOTES_LIMIT: usize = 20_000;
 /// The release manifest is a few kilobytes: a slow answer means a broken
 /// network, not a slow link.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
-/// Each source gets half of the check budget so primary + fallback still
-/// completes within `CHECK_TIMEOUT`.
-pub const CHECK_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(CHECK_TIMEOUT.as_secs() / 2);
+/// One check talks to a single endpoint (the Fork's own repository), so the
+/// attempt gets the whole check budget.
+pub const CHECK_ATTEMPT_TIMEOUT: Duration = CHECK_TIMEOUT;
 
-pub const GITHUB_MANIFEST_URL: &str =
-    "https://github.com/GuqierMcl/MailX/releases/latest/download/latest.json";
-pub const CNB_MANIFEST_URL: &str =
-    "https://cnb.cool/NIEEX/MailX/-/releases/latest/download/latest.json";
+/// The Fork publishes its own signed releases from its own repository. Only
+/// this manifest is ever consulted, no matter what the legacy update-source
+/// preference says; the upstream repository and its CNB mirror are never
+/// contacted for updates.
+pub const FORK_MANIFEST_URL: &str =
+    "https://github.com/zenxene/MailX/releases/latest/download/latest.json";
 
-pub fn check_endpoints(source: UpdateSource) -> [&'static str; 2] {
-    match source {
-        UpdateSource::Github => [GITHUB_MANIFEST_URL, CNB_MANIFEST_URL],
-        UpdateSource::Cnb => [CNB_MANIFEST_URL, GITHUB_MANIFEST_URL],
-    }
+/// Endpoints one update check may contact, in order. The legacy `source`
+/// preference no longer selects a mirror: Fork builds have exactly one source
+/// of truth.
+pub fn check_endpoints(_source: UpdateSource) -> [&'static str; 1] {
+    [FORK_MANIFEST_URL]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

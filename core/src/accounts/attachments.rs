@@ -1,7 +1,7 @@
 //! Compose attachments on a draft: limits, file name cleanup, blob storage.
 use super::{AccountService, new_id, now, validate_uuid};
 use crate::{
-    AddAttachmentRequest, AppError, AttachmentOrigin, AttachmentPolicy, Draft,
+    AddAttachmentRequest, AppError, AttachmentOrigin, AttachmentPolicy, AttachmentSource, Draft,
     DraftAttachmentSummary, ErrorCode, InlineImage, RemoveAttachmentRequest,
     drafts::attachments::{sanitize_file_name, sniff_media_type},
     mail::render::{sniff_upload_image_mime, validate_upload},
@@ -56,9 +56,35 @@ impl AccountService {
         origin: AttachmentOrigin,
         inline: bool,
     ) -> Result<Draft, AppError> {
+        self.add_attachment_with_provenance(
+            request,
+            bytes,
+            origin,
+            inline,
+            AttachmentSource::Embedded,
+            None,
+        )
+    }
+
+    /// Like [`Self::add_attachment_with_origin`], also recording where the
+    /// bytes came from and the original file name of a local file, so the
+    /// send confirmation can show the real source. `source_file_name` is the
+    /// file's name on disk before any display rename and is sanitized here.
+    pub fn add_attachment_with_provenance(
+        &mut self,
+        request: AddAttachmentRequest,
+        bytes: &[u8],
+        origin: AttachmentOrigin,
+        inline: bool,
+        source: AttachmentSource,
+        source_file_name: Option<&str>,
+    ) -> Result<Draft, AppError> {
         validate_uuid(&request.draft_id, "draftId")?;
         let file_name = sanitize_file_name(&request.file_name)
             .ok_or_else(|| AppError::validation("fileName"))?;
+        let source_file_name = source_file_name
+            .and_then(sanitize_file_name)
+            .filter(|name| !name.is_empty());
         let draft = self.storage.get_draft(&request.draft_id)?;
         let policy = self.attachment_policy(&draft.account_id)?;
         // Fail the obvious cases before writing a large file.
@@ -97,6 +123,8 @@ impl AccountService {
                 blob: &blob,
                 origin,
                 from_template: false,
+                source,
+                source_file_name: source_file_name.as_deref(),
             },
             policy,
             &now(),
@@ -155,6 +183,8 @@ impl AccountService {
                     blob,
                     origin: AttachmentOrigin::User,
                     from_template: false,
+                    source: AttachmentSource::Embedded,
+                    source_file_name: None,
                 },
             )
             .collect();

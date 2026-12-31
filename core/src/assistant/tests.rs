@@ -855,7 +855,11 @@ async fn sending_in_confirm_mode_pauses_and_approval_queues_the_mail() {
             body_preview: "Hello there".into(),
             attachments: vec![ConfirmAttachment {
                 file_name: "report.pdf".into(),
-                size: 5
+                size: 5,
+                origin: crate::AttachmentOrigin::User,
+                source: crate::AttachmentSource::Embedded,
+                source_file_name: None,
+                inline: false,
             }],
             warnings: vec![
                 ConfirmWarning::NewRecipient,
@@ -1176,7 +1180,8 @@ async fn draft_tools_ask_by_whose_draft_it_is_and_describe_the_change() {
             subject: "From AI".into(),
             origin: crate::DraftOrigin::Ai,
             change: ConfirmDraftChange::AttachmentAdded {
-                file_name: "notes.txt".into()
+                file_name: "notes.txt".into(),
+                source: crate::AttachmentSource::LocalFile,
             },
         }
     );

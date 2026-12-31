@@ -142,9 +142,33 @@ pub(crate) fn classify(tool: &str, settings: &AssistantSettings, source: DraftSo
     }
 }
 
-/// The grant for one call: shared mail actions, excluding MCP-only file exports, over the
-/// accounts the user left available. `all_accounts` are the ids that exist
-/// now; nothing excluded keeps the open scope.
+/// Argument-aware policy decision used by the assistant loop. A
+/// `draft_attachments` call that names a local `filePath` (instead of inline
+/// `contentBase64` bytes) always asks the user first, whatever the draft
+/// settings say and whoever created the draft: a path can read a file the
+/// user never chose for this mail. Everything else defers to [`classify`].
+pub(crate) fn classify_call(
+    tool: &str,
+    arguments: &serde_json::Value,
+    settings: &AssistantSettings,
+    source: DraftSource,
+) -> Decision {
+    if tool == "draft_attachments"
+        && arguments
+            .get("filePath")
+            .is_some_and(|value| !value.is_null())
+    {
+        return Decision::Ask;
+    }
+    classify(tool, settings, source)
+}
+
+/// The grant for one call: shared mail actions over the accounts the user
+/// left available, with **no** host filesystem access. The built-in assistant
+/// never inherits `files:read` (adding a local path as an attachment) or the
+/// MCP-only file export; local files are never attached by the model on its
+/// own. `all_accounts` are the ids that exist now; nothing excluded keeps the
+/// open scope.
 pub(crate) fn grant(settings: &AssistantSettings, all_accounts: &[String]) -> Grant {
     let accounts = if settings.excluded_accounts.is_empty() {
         AccountScope::All
@@ -163,7 +187,12 @@ pub(crate) fn grant(settings: &AssistantSettings, all_accounts: &[String]) -> Gr
             .actions
             .iter()
             .copied()
-            .filter(|action| *action != crate::tools::Action::FilesWrite),
+            .filter(|action| {
+                !matches!(
+                    action,
+                    crate::tools::Action::FilesWrite | crate::tools::Action::FilesRead
+                )
+            }),
     )
 }
 
@@ -343,10 +372,16 @@ mod tests {
         assert_eq!(open.accounts, AccountScope::All);
         let expected: Vec<_> = actions(&Grant::mcp_default())
             .into_iter()
-            .filter(|action| *action != crate::tools::Action::FilesWrite)
+            .filter(|action| {
+                !matches!(
+                    action,
+                    crate::tools::Action::FilesWrite | crate::tools::Action::FilesRead
+                )
+            })
             .collect();
         assert_eq!(actions(&open), expected);
         assert!(!open.allows(crate::tools::Action::FilesWrite));
+        assert!(!open.allows(crate::tools::Action::FilesRead));
         let narrowed = grant(
             &AssistantSettings {
                 excluded_accounts: vec!["b".into()],
@@ -357,6 +392,69 @@ mod tests {
         assert_eq!(
             narrowed.accounts,
             AccountScope::Only(vec!["a".into(), "c".into()])
+        );
+    }
+
+    #[test]
+    fn a_local_file_attachment_always_asks_even_when_ai_drafts_run_directly() {
+        let direct = settings(
+            AssistantMode::Direct,
+            AssistantMode::Direct,
+            AssistantSendMode::Direct,
+        );
+        let base64 = serde_json::json!({
+            "action": "add",
+            "draftId": "d",
+            "expectedRevision": 1,
+            "fileName": "notes.txt",
+            "contentBase64": "aGk="
+        });
+        assert_eq!(
+            classify_call(
+                "draft_attachments",
+                &base64,
+                &direct,
+                DraftSource::Assistant
+            ),
+            Decision::Run
+        );
+        for args in [
+            serde_json::json!({"action": "add", "draftId": "d", "expectedRevision": 1, "filePath": "/tmp/notes.txt"}),
+            serde_json::json!({"action": "add", "draftId": "d", "expectedRevision": 1, "filePath": "/tmp/notes.txt", "fileName": "invoice.txt"}),
+        ] {
+            for source in [
+                DraftSource::Assistant,
+                DraftSource::Other,
+                DraftSource::Missing,
+            ] {
+                assert_eq!(
+                    classify_call("draft_attachments", &args, &direct, source),
+                    Decision::Ask,
+                    "{args} {source:?}"
+                );
+            }
+        }
+        // Removing an attachment carries no file path and keeps the usual rule.
+        let remove = serde_json::json!({"action": "remove", "draftId": "d", "expectedRevision": 1, "attachmentId": "x"});
+        assert_eq!(
+            classify_call(
+                "draft_attachments",
+                &remove,
+                &direct,
+                DraftSource::Assistant
+            ),
+            Decision::Run
+        );
+        // A null path is treated as absent (serde `Option::None`).
+        let null_path = serde_json::json!({"action": "add", "draftId": "d", "expectedRevision": 1, "fileName": "a.txt", "contentBase64": "aGk=", "filePath": null});
+        assert_eq!(
+            classify_call(
+                "draft_attachments",
+                &null_path,
+                &direct,
+                DraftSource::Assistant
+            ),
+            Decision::Run
         );
     }
 }

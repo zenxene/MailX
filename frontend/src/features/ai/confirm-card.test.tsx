@@ -11,7 +11,7 @@ const SEND: ConfirmationRequest = {
   details: {
     type: 'send', accountName: '工作邮箱', accountAddress: 'me@example.com',
     to: [{ name: '王五', address: 'wang@example.com' }], cc: [{ name: null, address: 'cc@example.com' }], bcc: [],
-    subject: '周报', bodyPreview: '本周完成了三件事……', attachments: [{ fileName: '周报.pdf', size: 2048 }],
+    subject: '周报', bodyPreview: '本周完成了三件事……', attachments: [{ fileName: '周报.pdf', size: 2048, origin: 'mcp', source: 'localFile', sourceFileName: '真实报表.pdf', inline: false }],
     warnings: ['newRecipient', 'notInConversation', 'hasAttachments'],
   },
 }
@@ -30,6 +30,8 @@ describe('ConfirmCard', () => {
     expect(card).toHaveTextContent('周报')
     expect(card).toHaveTextContent('本周完成了三件事')
     expect(card).toHaveTextContent('周报.pdf (2 KB)')
+    expect(card).toHaveTextContent('[本机文件: 真实报表.pdf]')
+    expect(card).toHaveTextContent('[由 MCP 添加]')
     for (const warning of ['第一次联系这个地址', '这次对话里没出现过这个收件人', '带有附件']) expect(card).toHaveTextContent(warning)
     expect(screen.getByRole('button', { name: '取消' })).toHaveFocus()
     expect(screen.getByRole('button', { name: '发送' })).toBeInTheDocument()

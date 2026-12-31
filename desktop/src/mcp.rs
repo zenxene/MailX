@@ -151,11 +151,13 @@ impl McpManager {
 
         let wanted = state.mcp_enabled();
         let allow_trash = wanted && state.mcp_allow_trash();
+        let allow_local_files = wanted && state.mcp_allow_local_files();
         let core = state.core().ok();
         match plan(wanted, core.is_some(), slot.handle.is_some()) {
             Action::Keep => {
                 if let Some(handle) = slot.handle.as_ref() {
                     handle.set_allow_trash(allow_trash).await;
+                    handle.set_allow_local_files(allow_local_files).await;
                 }
             }
             Action::Stop => self.stop_slot(app, &mut slot, true).await,
@@ -223,6 +225,7 @@ impl McpManager {
                     data_dir,
                     tools: Arc::new(tools),
                     allow_trash,
+                    allow_local_files,
                 };
                 match McpServer::start(config).await {
                     Ok(handle) => {
@@ -269,6 +272,14 @@ impl McpManager {
         }
     }
 
+    /// Updates local-file permission on any running server handle.
+    pub(crate) async fn set_allow_local_files_live(&self, allow_local_files: bool) {
+        let slot = self.0.slot.lock().await;
+        if let Some(handle) = slot.handle.as_ref() {
+            handle.set_allow_local_files(allow_local_files).await;
+        }
+    }
+
     /// Stops the server and waits; called once on real exit.
     pub(crate) fn shutdown(&self, app: &tauri::AppHandle) {
         let manager = self.clone();
@@ -308,6 +319,12 @@ struct SetEnabledArgs {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SetAllowTrashArgs {
     allow_trash: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetAllowLocalFilesArgs {
+    allow_local_files: bool,
 }
 
 #[tauri::command]
@@ -353,6 +370,22 @@ pub(crate) async fn mcp_set_allow_trash(
     }))
 }
 
+#[tauri::command]
+pub(crate) async fn mcp_set_allow_local_files(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    state: State<'_, DesktopState>,
+    manager: State<'_, McpManager>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<ApiResult<McpStatus>, ()> {
+    let args = authorize(&window, "mcp_set_allow_local_files")
+        .and_then(|_| parse::<SetAllowLocalFilesArgs>(request.body()));
+    Ok(respond(match args {
+        Ok(args) => set_allow_local_files(&app, &state, &manager, args.allow_local_files).await,
+        Err(error) => Err(error),
+    }))
+}
+
 /// Command and arguments a client needs to start the bridge. Reads no secret:
 /// the discovery file's token is only ever read by the bridge itself.
 #[tauri::command]
@@ -393,6 +426,20 @@ async fn set_allow_trash(
         .await?;
     crate::commands::emit_settings_changed(app, &snapshot);
     manager.set_allow_trash_live(allow_trash).await;
+    Ok(manager.status())
+}
+
+async fn set_allow_local_files(
+    app: &tauri::AppHandle,
+    state: &DesktopState,
+    manager: &McpManager,
+    allow_local_files: bool,
+) -> Result<McpStatus, AppError> {
+    let snapshot = state
+        .settings(move |store| store.set_mcp_allow_local_files(allow_local_files))
+        .await?;
+    crate::commands::emit_settings_changed(app, &snapshot);
+    manager.set_allow_local_files_live(allow_local_files).await;
     Ok(manager.status())
 }
 

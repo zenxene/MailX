@@ -40,11 +40,13 @@ export function McpPane({ client, onNavigate }: { client: MailxClient; onNavigat
   const status = useMcpStatus(client)
   const enabled = settings.data?.settings.mcp.enabled ?? false
   const allowTrash = settings.data?.settings.mcp.allowTrash ?? false
+  const allowLocalFiles = settings.data?.settings.mcp.allowLocalFiles ?? false
   const [confirming, setConfirming] = useState(false)
   const [confirmingTrash, setConfirmingTrash] = useState(false)
+  const [confirmingLocalFiles, setConfirmingLocalFiles] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const [errorAction, setErrorAction] = useState<'mcp' | 'trash'>('mcp')
+  const [errorAction, setErrorAction] = useState<'mcp' | 'trash' | 'localFiles'>('mcp')
   const config = useQuery({
     queryKey: ['mcp', 'clientConfig'],
     queryFn: () => client.getMcpClientConfig(),
@@ -81,6 +83,20 @@ export function McpPane({ client, onNavigate }: { client: MailxClient; onNavigat
       setPending(false)
     }
   }
+  const applyAllowLocalFiles = async (next: boolean) => {
+    setConfirmingLocalFiles(false)
+    setPending(true)
+    setError(null)
+    setErrorAction('localFiles')
+    try {
+      await client.setMcpAllowLocalFiles(next)
+      await queryClient.invalidateQueries({ queryKey: settingsKeys.all })
+    } catch (cause) {
+      setError(cause)
+    } finally {
+      setPending(false)
+    }
+  }
   const copy = async () => {
     try {
       const snippet = mcpClientSnippet(config.data ?? await client.getMcpClientConfig())
@@ -99,7 +115,7 @@ export function McpPane({ client, onNavigate }: { client: MailxClient; onNavigat
   return <SettingsPage>
     <SettingsGroup title={t('mcp')}>
       {(settings.isError || error !== null) && <McpFeedback tone="error">
-        <span className="block">{t(settings.isError ? 'readFailed' : errorAction === 'trash' ? 'mcpAllowTrashToggleFailed' : 'mcpToggleFailed')}</span>
+        <span className="block">{t(settings.isError ? 'readFailed' : errorAction === 'trash' ? 'mcpAllowTrashToggleFailed' : errorAction === 'localFiles' ? 'mcpAllowLocalFilesToggleFailed' : 'mcpToggleFailed')}</span>
         {errorText(settings.error ?? error)}
       </McpFeedback>}
       {web && instance.isError && (
@@ -126,6 +142,15 @@ export function McpPane({ client, onNavigate }: { client: MailxClient; onNavigat
       {allowTrash && <p data-settings-notice="" role="note" className="text-xs text-amber-700 dark:text-amber-400">
         {t(enabled ? 'mcpAllowTrashEnabledNotice' : 'mcpAllowTrashIdleNotice')}
       </p>}
+      {!web && <>
+        <SettingsRow label={t('mcpAllowLocalFiles')} description={t('mcpAllowLocalFilesHint')} htmlFor="mcp.allowLocalFiles" anchor="mcp.allowLocalFiles">
+          <Switch id="mcp.allowLocalFiles" checked={allowLocalFiles} disabled={((toolsUnavailable || !enabled) && !allowLocalFiles) || !settings.data || pending}
+            onCheckedChange={(next) => { if (next) setConfirmingLocalFiles(true); else void applyAllowLocalFiles(false) }} />
+        </SettingsRow>
+        {allowLocalFiles && <p data-settings-notice="" role="note" className="text-xs text-amber-700 dark:text-amber-400">
+          {t(enabled ? 'mcpAllowLocalFilesEnabledNotice' : 'mcpAllowLocalFilesIdleNotice')}
+        </p>}
+      </>}
       <SettingsRow label={t('mcpStatus')}>
         <span role="status" aria-label={t('mcpStatus')} className="text-sm text-muted-foreground">
           {web && remote?.mode === 'disabled' ? t('mcpStatusOff') : mcpStatusText(status, enabled)}
@@ -206,6 +231,22 @@ export function McpPane({ client, onNavigate }: { client: MailxClient; onNavigat
         <AlertDialogFooter>
           <AlertDialogCancel>{t('mcpConfirmCancel')}</AlertDialogCancel>
           <AlertDialogAction onClick={() => void applyAllowTrash(true)}>{t('mcpAllowTrashConfirmEnable')}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    <AlertDialog open={confirmingLocalFiles} onOpenChange={setConfirmingLocalFiles}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t('mcpAllowLocalFilesConfirmTitle')}</AlertDialogTitle>
+          <AlertDialogDescription render={<div />} className="space-y-2">
+            <p>{t('mcpAllowLocalFilesConfirmScope')}</p>
+            <p>{t('mcpAllowLocalFilesConfirmLimits')}</p>
+            <p>{t('mcpAllowLocalFilesConfirmOff')}</p>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t('mcpConfirmCancel')}</AlertDialogCancel>
+          <AlertDialogAction onClick={() => void applyAllowLocalFiles(true)}>{t('mcpAllowLocalFilesConfirmEnable')}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

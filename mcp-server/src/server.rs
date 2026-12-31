@@ -46,6 +46,9 @@ pub struct McpConfig {
     pub tools: Arc<Tools>,
     /// Whether connected clients may use `mailx_mail_trash`.
     pub allow_trash: bool,
+    /// Whether connected clients may add a local file path as a draft
+    /// attachment (`files:read`). Off unless the user turned it on.
+    pub allow_local_files: bool,
 }
 
 pub struct McpServer;
@@ -80,7 +83,11 @@ impl McpServer {
         let (status_tx, status_rx) = watch::channel(McpStatus::Running {
             clients: Vec::new(),
         });
-        let shared = Arc::new(Shared::new(status_tx, config.allow_trash));
+        let shared = Arc::new(Shared::new(
+            status_tx,
+            config.allow_trash,
+            config.allow_local_files,
+        ));
         let (stop_tx, stop_rx) = watch::channel(false);
         let context = AcceptContext {
             listener,
@@ -140,6 +147,14 @@ impl McpHandle {
         }
     }
 
+    /// Updates whether connected clients may pass a local file path as a draft
+    /// attachment (`files:read`). Live sessions are told to re-read tools.
+    pub async fn set_allow_local_files(&self, allow_local_files: bool) {
+        for peer in self.shared.set_allow_local_files(allow_local_files) {
+            let _ = peer.notify_tool_list_changed().await;
+        }
+    }
+
     /// Stops accepting, rejects new calls at once, disconnects every session,
     /// removes the socket and (if still ours) the discovery file, and waits for
     /// all of that. The token stops being valid immediately. Idempotent.
@@ -162,6 +177,7 @@ pub(crate) struct Shared {
 struct SharedInner {
     enabled: bool,
     allow_trash: bool,
+    allow_local_files: bool,
     next_session: u64,
     /// Open sessions in connection order.
     sessions: Vec<(u64, Option<String>)>,
@@ -170,11 +186,12 @@ struct SharedInner {
 }
 
 impl Shared {
-    fn new(status: watch::Sender<McpStatus>, allow_trash: bool) -> Self {
+    fn new(status: watch::Sender<McpStatus>, allow_trash: bool, allow_local_files: bool) -> Self {
         Self {
             inner: Mutex::new(SharedInner {
                 enabled: true,
                 allow_trash,
+                allow_local_files,
                 next_session: 0,
                 sessions: Vec::new(),
                 peers: Vec::new(),
@@ -189,6 +206,10 @@ impl Shared {
 
     pub(crate) fn allows_trash(&self) -> bool {
         self.inner.lock().is_ok_and(|inner| inner.allow_trash)
+    }
+
+    pub(crate) fn allows_local_files(&self) -> bool {
+        self.inner.lock().is_ok_and(|inner| inner.allow_local_files)
     }
 
     /// Keeps the session's peer for later notifications. Idempotent; a session
@@ -211,6 +232,18 @@ impl Shared {
             return Vec::new();
         }
         inner.allow_trash = allow_trash;
+        inner.peers.iter().map(|(_, peer)| peer.clone()).collect()
+    }
+
+    /// Applies the new local-file permission and returns the peers to notify.
+    pub(crate) fn set_allow_local_files(&self, allow_local_files: bool) -> Vec<Peer<RoleServer>> {
+        let Ok(mut inner) = self.inner.lock() else {
+            return Vec::new();
+        };
+        if inner.allow_local_files == allow_local_files {
+            return Vec::new();
+        }
+        inner.allow_local_files = allow_local_files;
         inner.peers.iter().map(|(_, peer)| peer.clone()).collect()
     }
 

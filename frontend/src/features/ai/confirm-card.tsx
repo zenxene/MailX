@@ -100,7 +100,18 @@ function rows(details: ConfirmationDetails): { label: string; value: string; blo
       { label: field('subject'), value: details.subject.trim() || t('ai:chat.confirm.noSubject') },
       ...(details.scheduledAt ? [{ label: field('scheduledAt'), value: formatFullTime(details.scheduledAt) }] : []),
       ...(details.bodyPreview.trim() ? [{ label: field('body'), value: details.bodyPreview.trim(), block: true }] : []),
-      ...(details.attachments.length > 0 ? [{ label: field('attachments'), value: details.attachments.map((file) => `${file.fileName} (${formatSize(file.size)})`).join('\n'), block: true }] : []),
+      ...(details.attachments.length > 0 ? [{ label: field('attachments'), value: details.attachments.map((file) => {
+        const parts = [`${file.fileName} (${formatSize(file.size)})`]
+        const sourceKey = file.source === 'localFile' ? 'attachmentSourceLocalFile'
+          : file.source === 'forwarded' ? 'attachmentSourceForwarded' : 'attachmentSourceEmbedded'
+        const sourceLabel = t(`ai:chat.confirm.change.${sourceKey}`)
+        parts.push(file.source === 'localFile' && file.sourceFileName && file.sourceFileName !== file.fileName
+          ? `[${sourceLabel}: ${file.sourceFileName}]` : `[${sourceLabel}]`)
+        if (file.origin === 'mcp') parts.push(`[${t('ai:chat.confirm.change.attachmentOriginMcp')}]`)
+        if (file.origin === 'ai') parts.push(`[${t('ai:chat.confirm.change.attachmentOriginAi')}]`)
+        if (file.inline) parts.push(`[${t('ai:chat.confirm.change.attachmentInline')}]`)
+        return parts.join(' ')
+      }).join('\n'), block: true }] : []),
     ]
     case 'outbox': return [
       { label: field('from'), value: details.senderAddress },
@@ -221,7 +232,7 @@ function draftChange(change: Extract<ConfirmationDetails, { type: 'draft' }>['ch
   switch (change.type) {
     case 'create': return t('ai:chat.confirm.change.create')
     case 'delete': return t('ai:chat.confirm.change.delete')
-    case 'attachmentAdded': return t('ai:chat.confirm.change.attachmentAdded', { fileName: change.fileName })
+    case 'attachmentAdded': return t(change.source === 'localFile' ? 'ai:chat.confirm.change.attachmentAddedFromLocalFile' : 'ai:chat.confirm.change.attachmentAdded', { fileName: change.fileName })
     case 'attachmentRemoved': return t('ai:chat.confirm.change.attachmentRemoved', { fileName: change.fileName })
     case 'update': {
       const names = [...new Set(change.fields.map((name) => draftField(name)))]
