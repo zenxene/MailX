@@ -1,0 +1,35 @@
+[package]
+name = "mailx-engine"
+description = "Headless MailX engine host: local Unix-socket RPC and new-mail event stream for external agents"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "mailx_engine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mailx-engine"
+path = "src/main.rs"
+
+[dependencies]
+chacha20poly1305.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+mailx-core.workspace = true
+mailx-host-rpc.workspace = true
+serde.workspace = true
+serde_json = "1"
+subtle.workspace = true
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+uuid = { version = "1", features = ["v4"] }
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

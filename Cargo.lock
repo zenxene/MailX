@@ -4205,6 +4205,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mailx-engine"
+version = "0.9.16"
+dependencies = [
+ "chacha20poly1305",
+ "getrandom 0.3.4",
+ "hex",
+ "mailx-core",
+ "mailx-host-rpc",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "mailx-host-rpc"
 version = "0.9.16"
 dependencies = [
