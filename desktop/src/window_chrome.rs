@@ -453,6 +453,8 @@ fn create_main_window_attempt(
             WebviewWindowBuilder::from_config(app, &config)?
                 .visible(false)
                 .focused(visible)
+                // Body routes are mediated by the body protocol; every other
+                // main-frame navigation is restricted to this build's app origin.
                 .on_navigation(move |url| crate::body_protocol::navigation(&navigation_app, url))
                 .on_page_load(move |window, payload| {
                     let finished = payload.event() == PageLoadEvent::Finished;

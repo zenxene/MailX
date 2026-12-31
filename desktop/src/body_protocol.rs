@@ -140,7 +140,7 @@ pub(crate) fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<ta
 pub(crate) fn navigation(app: &tauri::AppHandle, url: &Url) -> bool {
     use tauri::{Emitter, EventTarget, Manager};
     let Some((route, _)) = parse_route(url.as_str()) else {
-        return true;
+        return crate::window_access::url_allowed(url);
     };
     match route {
         Route::Link { id, index, token } => {
@@ -178,6 +178,20 @@ pub(crate) fn navigation(app: &tauri::AppHandle, url: &Url) -> bool {
             false
         }
         _ => true,
+    }
+}
+
+/// Pure decision used by the main window's navigation guard. Body routes are
+/// mediated by [`navigation`] (which handles link/action events and rejects
+/// clicks), while every non-body navigation must stay on this build's app
+/// origin; external URLs and embedded web pages are never allowed to replace
+/// the trusted UI.
+#[cfg_attr(not(test), allow(dead_code))]
+fn main_navigation_allowed(url: &Url) -> bool {
+    match parse_route(url.as_str()) {
+        Some((Route::Link { .. } | Route::Action { .. }, _)) => false,
+        Some(_) => true,
+        None => crate::window_access::url_allowed(url),
     }
 }
 
@@ -1878,7 +1892,7 @@ impl BodyProtocol {
         self.resolve(&id, &token)?;
         let url = confirmation.document.binding.link(core, index).await?;
         self.resolve(&id, &token)?;
-        if url != confirmation.url {
+        if url != confirmation.url || !render::is_allowed_link(&url) {
             return Err(missing());
         }
         Ok(url)

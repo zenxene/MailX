@@ -385,6 +385,35 @@ fn frame_ancestors_are_this_builds_application_origins() {
     assert_eq!(origins, expected);
 }
 
+#[test]
+fn main_window_navigation_rejects_non_app_origins_and_handles_body_routes() {
+    let id = "11111111-1111-4111-8111-111111111111";
+    let token = "22222222-2222-4222-8222-222222222222";
+    let allowed = |value: &str| main_navigation_allowed(&Url::parse(value).unwrap());
+    assert!(allowed("tauri://localhost/index.html"));
+    assert!(allowed("http://tauri.localhost/index.html"));
+    assert!(allowed(&format!(
+        "mailx-body://localhost/document/{id}?token={token}"
+    )));
+    assert!(allowed(&format!(
+        "http://mailx-body.localhost/part/{id}/cid?token={token}"
+    )));
+    assert!(!allowed("https://example.invalid/phish"));
+    assert!(!allowed("http://tauri.localhost.evil.example/"));
+    assert!(!allowed("https://user@tauri.localhost/"));
+    assert!(!allowed(&format!(
+        "mailx-body://localhost/link/{id}/0?token={token}"
+    )));
+    assert!(!allowed(&format!(
+        "mailx-body://localhost/action/{id}/0?token={token}"
+    )));
+    if cfg!(debug_assertions) {
+        assert!(allowed("http://localhost:5173/index.html"));
+    } else {
+        assert!(!allowed("http://localhost:5173/index.html"));
+    }
+}
+
 #[tokio::test]
 async fn delivery_is_reported_only_after_the_document_is_served() {
     let (_directory, core, ids, _db) = fixture();

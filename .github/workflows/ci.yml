@@ -294,6 +294,7 @@ jobs:
       - run: bun run version:test
       - run: bun run i18n:check
       - run: bun run guardrails:check
+      - run: bun scripts/check-workflow-actions.mjs
       # icons:check is left out: it compares zlib output byte for byte, which
       # differs between zlib builds even when the pixels are identical.
       - name: Restore TypeScript, ESLint and Vitest cache
