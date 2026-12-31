@@ -32,11 +32,16 @@ const DEFAULT_T_COST: u32 = 3;
 const DEFAULT_P_COST: u32 = 1;
 
 const MIN_M_KIB: u32 = 4_096;
-const MAX_M_KIB: u32 = 262_144;
+/// Upper bound matches the largest parameters current clients generate (64 MiB).
+const MAX_M_KIB: u32 = 65_536;
 const MIN_T_COST: u32 = 1;
-const MAX_T_COST: u32 = 10;
+const MAX_T_COST: u32 = 4;
 const MIN_P_COST: u32 = 1;
-const MAX_P_COST: u32 = 8;
+const MAX_P_COST: u32 = 4;
+/// Total key slots accepted from an untrusted document before rejecting it.
+pub const MAX_KEY_SLOTS: usize = 64;
+/// Passphrase-wrapped slots tried before an untrusted document is rejected.
+pub const MAX_PASSPHRASE_SLOTS: usize = 16;
 
 const HKDF_INFO_REC: &[u8] = b"mailx-e2ee-sync-rec-v1";
 const HKDF_INFO_BLOB: &[u8] = b"mailx-e2ee-sync-blob-v1";
@@ -202,19 +207,37 @@ pub fn wrap_dek_with_passphrase(
     })
 }
 
+/// Rejects untrusted slot lists before any expensive Argon2 work starts.
+pub fn validate_key_slots(slots: &[KeySlot]) -> Result<(), CryptoError> {
+    if slots.len() > MAX_KEY_SLOTS {
+        return Err(CryptoError::InvalidParams);
+    }
+    let mut passphrase_slots = 0usize;
+    for slot in slots {
+        if slot.kind == "passphrase" {
+            passphrase_slots += 1;
+            if passphrase_slots > MAX_PASSPHRASE_SLOTS {
+                return Err(CryptoError::InvalidParams);
+            }
+            slot.kdf.validate()?;
+        }
+    }
+    Ok(())
+}
+
 pub fn unwrap_dek_with_passphrase(
     vault_id: &str,
     format_version: u16,
     slots: &[KeySlot],
     passphrase: &str,
 ) -> Result<VaultDek, CryptoError> {
+    validate_key_slots(slots)?;
     let mut attempted = false;
     for slot in slots {
         if slot.kind != "passphrase" {
             continue;
         }
         attempted = true;
-        let kek = slot.kdf.derive_kek(passphrase)?;
         let nonce_vec = B64
             .decode(&slot.nonce_b64)
             .map_err(|_| CryptoError::TamperedOrCorrupt)?;
@@ -224,6 +247,7 @@ pub fn unwrap_dek_with_passphrase(
         let wrapped = B64
             .decode(&slot.wrapped_dek_b64)
             .map_err(|_| CryptoError::TamperedOrCorrupt)?;
+        let kek = slot.kdf.derive_kek(passphrase)?;
         let aad = slot_aad(vault_id, &slot.id, &slot.kind, format_version);
         let cipher = XChaCha20Poly1305::new(Key::from_slice(&*kek));
         if let Ok(plaintext) = cipher.decrypt(
@@ -924,5 +948,52 @@ mod tests {
             b"image-bytes"
         );
         assert!(decrypt_blob(&dek, "vault-1", "blob-other", &enc).is_err());
+    }
+
+    #[test]
+    fn untrusted_key_slot_lists_are_bounded_before_argon2() {
+        let vault_id = "vault-1";
+        let dek = VaultDek::generate().unwrap();
+        let slot = wrap_dek_with_passphrase(
+            vault_id,
+            1,
+            "slot_primary",
+            "pass",
+            &dek,
+            KdfParams::generate_fast_for_test().unwrap(),
+        )
+        .unwrap();
+
+        let too_many = vec![slot.clone(); MAX_PASSPHRASE_SLOTS + 1];
+        assert_eq!(
+            unwrap_dek_with_passphrase(vault_id, 1, &too_many, "pass").unwrap_err(),
+            CryptoError::InvalidParams
+        );
+        assert_eq!(
+            validate_key_slots(&too_many).unwrap_err(),
+            CryptoError::InvalidParams
+        );
+
+        let mut too_many_total = vec![slot.clone(); MAX_KEY_SLOTS + 1];
+        for item in &mut too_many_total {
+            item.kind = "other".into();
+        }
+        assert_eq!(
+            validate_key_slots(&too_many_total).unwrap_err(),
+            CryptoError::InvalidParams
+        );
+
+        assert_eq!(
+            KdfParams::generate_with(MAX_M_KIB + 1, 1, 1).unwrap_err(),
+            CryptoError::InvalidParams
+        );
+        assert_eq!(
+            KdfParams::generate_with(4_096, MAX_T_COST + 1, 1).unwrap_err(),
+            CryptoError::InvalidParams
+        );
+        assert_eq!(
+            KdfParams::generate_with(4_096, 1, MAX_P_COST + 1).unwrap_err(),
+            CryptoError::InvalidParams
+        );
     }
 }

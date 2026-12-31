@@ -21,6 +21,8 @@ use super::SyncTransportError;
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_SYNC_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_GIT_PACK_RESPONSE_BYTES: usize = 128 * 1024 * 1024;
+/// Hard ceiling for any decompressed sync document or backup entry (128 MiB).
+pub const MAX_SYNC_UNCOMPRESSED_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_REDIRECT_HOPS: usize = 5;
 
 pub struct SyncHttpRequest<'a> {

@@ -21,7 +21,8 @@ use super::collector::{
 };
 use super::crypto::{
     self, KdfParams, KeySlot, SUPPORTED_FORMAT_VERSION, VaultDek, VaultUnlock, decode_recovery_key,
-    decrypt_blob, encrypt_blob, unwrap_dek_with_passphrase, wrap_dek_with_passphrase,
+    decrypt_blob, encrypt_blob, unwrap_dek_with_passphrase, validate_key_slots,
+    wrap_dek_with_passphrase,
 };
 use super::hlc::{HlcTimestamp, now_utc_ms};
 use super::merge::{MergeError, finalize_document, validate_remote_document};
@@ -29,6 +30,7 @@ use super::model::{
     E2eeBackupImportOutcome, E2eeDocumentSource, E2eeMergePreview, E2eeMergeStrategy,
     E2eeSyncCategories, SyncDocument,
 };
+use super::transport::http::MAX_SYNC_UNCOMPRESSED_BYTES;
 
 pub const MAX_BACKUP_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_LOCAL_SAFETY_BACKUPS: usize = 3;
@@ -223,6 +225,18 @@ fn archive_key_error(unlock: VaultUnlock<'_>, failure: ArchiveKeyFailure) -> App
     }
 }
 
+fn read_bounded_entry<R: Read>(reader: R, limit: usize) -> Result<Vec<u8>, AppError> {
+    let mut out = Vec::new();
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
+    if out.len() > limit {
+        return Err(AppError::new(ErrorCode::SyncCorruptData));
+    }
+    Ok(out)
+}
+
 fn open_backup_archive(
     bytes: &[u8],
     unlock: VaultUnlock<'_>,
@@ -230,21 +244,24 @@ fn open_backup_archive(
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
 
-    let mut doc_bytes = Vec::new();
-    {
+    let mut budget = MAX_SYNC_UNCOMPRESSED_BYTES;
+    let doc_bytes = {
         let mut entry = archive
             .by_name("sync.json")
             .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
-        entry
-            .read_to_end(&mut doc_bytes)
-            .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
-    }
+        if entry.size() > budget as u64 {
+            return Err(AppError::new(ErrorCode::SyncCorruptData));
+        }
+        read_bounded_entry(&mut entry, budget)?
+    };
+    budget -= doc_bytes.len();
 
     let doc: SyncDocument = serde_json::from_slice(&doc_bytes)
         .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
     if doc.format_version > SUPPORTED_FORMAT_VERSION {
         return Err(AppError::new(ErrorCode::SyncVaultIncompatible));
     }
+    validate_key_slots(&doc.key_slots).map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
     let dek = unlock_archive_key(&doc, unlock)?;
 
     let mut blobs = BTreeMap::new();
@@ -259,10 +276,11 @@ fn open_backup_archive(
         if let Some(rest) = name.strip_prefix("blobs/")
             && let Some(blob_id) = rest.strip_suffix(".enc")
         {
-            let mut enc = Vec::new();
-            entry
-                .read_to_end(&mut enc)
-                .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
+            if entry.size() > budget as u64 {
+                return Err(AppError::new(ErrorCode::SyncCorruptData));
+            }
+            let enc = read_bounded_entry(&mut entry, budget)?;
+            budget -= enc.len();
             let plain = decrypt_blob(&dek, &doc.vault_id, blob_id, &enc)
                 .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
             blobs.insert(blob_id.to_owned(), plain);

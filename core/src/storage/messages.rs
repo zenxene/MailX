@@ -5611,7 +5611,7 @@ pub(super) fn indexed_bodies_query(
               AND m.account_id = f.account_id AND m.mailbox_source_id = f.mailbox_source_id
          CROSS JOIN search_docs s INDEXED BY search_docs_with_body ON s.email_id = m.id"
     } else {
-        "search_docs s
+        "search_docs s INDEXED BY search_docs_with_body
          JOIN messages m ON m.id = s.email_id
          JOIN accounts a ON a.id = m.account_id AND a.mailbox_source_id = m.mailbox_source_id
          JOIN folders f ON f.id = m.folder_id AND f.account_id = m.account_id

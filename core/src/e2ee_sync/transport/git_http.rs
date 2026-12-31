@@ -345,10 +345,24 @@ fn apply_git_delta(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, SyncTransportEr
             if end > base.len() {
                 return Err(SyncTransportError::Unavailable);
             }
+            if out
+                .len()
+                .checked_add(cp_size)
+                .is_none_or(|next| next > dst_len)
+            {
+                return Err(SyncTransportError::Unavailable);
+            }
             out.extend_from_slice(&base[cp_off..end]);
         } else if cmd != 0 {
             let lit_len = cmd as usize;
             if pos + lit_len > delta.len() {
+                return Err(SyncTransportError::Unavailable);
+            }
+            if out
+                .len()
+                .checked_add(lit_len)
+                .is_none_or(|next| next > dst_len)
+            {
                 return Err(SyncTransportError::Unavailable);
             }
             out.extend_from_slice(&delta[pos..pos + lit_len]);
@@ -371,12 +385,14 @@ fn inflate_zlib_at(
         return Err(SyncTransportError::Unavailable);
     }
     let cursor = Cursor::new(buf);
-    let mut decoder = ZlibDecoder::new(cursor);
+    let decoder = ZlibDecoder::new(cursor);
     let mut out = Vec::with_capacity(expected_size.min(64 * 1024));
-    decoder
+    // Never let a tiny compressed object expand beyond its declared size.
+    let mut limited = decoder.take(expected_size as u64 + 1);
+    limited
         .read_to_end(&mut out)
         .map_err(|_| SyncTransportError::Unavailable)?;
-    let consumed = decoder.total_in() as usize;
+    let consumed = limited.into_inner().total_in() as usize;
     if consumed == 0 || out.len() != expected_size {
         return Err(SyncTransportError::Unavailable);
     }
@@ -1654,5 +1670,39 @@ mod tests {
             build_receive_pack_command_line(ZERO_OID_HEX, ZERO_OID_HEX, "refs/heads/main", true);
         assert!(cmd.contains("\0 report-status agent=MailX side-band-64k"));
         assert!(!cmd.ends_with('\n'));
+    }
+
+    #[test]
+    fn compressed_object_expanding_past_declared_size_is_rejected() {
+        let payload = vec![0u8; 1024 * 1024];
+        let compressed = {
+            let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(&payload).unwrap();
+            enc.finish().unwrap()
+        };
+        assert_eq!(
+            inflate_zlib_at(&compressed, 64).unwrap_err(),
+            SyncTransportError::Unavailable
+        );
+        let (out, _) = inflate_zlib_at(&compressed, payload.len()).unwrap();
+        assert_eq!(out.len(), payload.len());
+    }
+
+    #[test]
+    fn delta_copy_or_insert_beyond_declared_output_is_rejected() {
+        let base = vec![b'a'; 16];
+        // src_len=16, dst_len=8, then copy the same 16 bytes.
+        let delta = vec![16, 8, 0x80 | 0x10, 16];
+        assert_eq!(
+            apply_git_delta(&base, &delta).unwrap_err(),
+            SyncTransportError::Unavailable
+        );
+        // src_len=16, dst_len=4, then insert 8 literal bytes.
+        let mut literal = vec![16, 4, 8];
+        literal.extend_from_slice(b"12345678");
+        assert_eq!(
+            apply_git_delta(&base, &literal).unwrap_err(),
+            SyncTransportError::Unavailable
+        );
     }
 }

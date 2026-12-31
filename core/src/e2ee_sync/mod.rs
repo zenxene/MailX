@@ -81,6 +81,8 @@ fn parse_remote_document(bytes: &[u8]) -> Result<SyncDocument, AppError> {
     if doc.format_version > SUPPORTED_FORMAT_VERSION {
         return Err(AppError::new(ErrorCode::SyncVaultIncompatible));
     }
+    crypto::validate_key_slots(&doc.key_slots)
+        .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
     Ok(doc)
 }
 
@@ -1803,6 +1805,8 @@ impl CloudSyncManager {
                 if doc.format_version > SUPPORTED_FORMAT_VERSION {
                     return Err(AppError::new(ErrorCode::SyncVaultIncompatible));
                 }
+                crypto::validate_key_slots(&doc.key_slots)
+                    .map_err(|_| AppError::new(ErrorCode::SyncCorruptData))?;
                 let dek = if let Some(phrase) = recovery_key {
                     let dek = decode_recovery_key(phrase)
                         .map_err(|_| AppError::new(ErrorCode::SyncRecoveryKeyInvalid))?;

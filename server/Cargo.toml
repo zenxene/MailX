@@ -34,8 +34,8 @@ mailx-host-rpc.workspace = true
 mailx-mcp-server = { path = "../mcp-server" }
 percent-encoding.workspace = true
 ring = "0.17"
-rmcp = { version = "~3.8", default-features = false, features = ["server"] }
-rusqlite = { version = "0.39", features = ["bundled"] }
+rmcp = { version = "~3.9", default-features = false, features = ["server"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = "0.7"
 serde.workspace = true

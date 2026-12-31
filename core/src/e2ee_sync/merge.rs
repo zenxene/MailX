@@ -47,6 +47,9 @@ pub fn validate_remote_document(doc: &SyncDocument, dek: &VaultDek) -> Result<()
     if doc.format_version == 0 || doc.vault_id.trim().is_empty() {
         return Err(MergeError::InvalidDocument);
     }
+    if crate::e2ee_sync::crypto::validate_key_slots(&doc.key_slots).is_err() {
+        return Err(MergeError::InvalidDocument);
+    }
     let meta = DocumentEnvelopeMeta {
         app_version: doc.app_version.as_deref(),
         created_at_ms: doc.created_at_ms,

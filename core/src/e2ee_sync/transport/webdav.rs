@@ -25,12 +25,33 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 use crate::net::{CertificatePin, NetRoute};
 use crate::secrets::SecretValue;
 
-use super::http::{self, DEFAULT_TIMEOUT, MAX_SYNC_RESPONSE_BYTES, SyncHttpRequest};
+use super::http::{
+    self, DEFAULT_TIMEOUT, MAX_SYNC_RESPONSE_BYTES, MAX_SYNC_UNCOMPRESSED_BYTES, SyncHttpRequest,
+};
 use super::{
     BoxFuture, PutCondition, PutOutcome, RemoteDocument, RemoteProbe, SyncTransport,
     SyncTransportError,
 };
 use crate::e2ee_sync::model::SYNC_DOCUMENT_FILENAME;
+
+fn read_zip_entry_bounded<R: Read>(
+    entry: &mut R,
+    declared_size: u64,
+    limit: usize,
+) -> Result<Vec<u8>, SyncTransportError> {
+    if declared_size > limit as u64 {
+        return Err(SyncTransportError::Unavailable);
+    }
+    let mut out = Vec::new();
+    entry
+        .take(limit as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|_| SyncTransportError::Unavailable)?;
+    if out.len() > limit {
+        return Err(SyncTransportError::Unavailable);
+    }
+    Ok(out)
+}
 
 pub struct WebDavTransport {
     base_url: Url,
@@ -351,11 +372,8 @@ impl WebDavTransport {
                 archive.by_index(0)
             }
             .map_err(|_| SyncTransportError::Unavailable)?;
-            let mut out = Vec::new();
-            entry
-                .read_to_end(&mut out)
-                .map_err(|_| SyncTransportError::Unavailable)?;
-            return Ok(out);
+            let declared_size = entry.size();
+            return read_zip_entry_bounded(&mut entry, declared_size, MAX_SYNC_UNCOMPRESSED_BYTES);
         }
         Ok(bytes)
     }
@@ -1053,6 +1071,25 @@ mod tests {
         assert_eq!(
             jgy_root.test_access().await.unwrap_err(),
             SyncTransportError::DirectoryMissing
+        );
+    }
+
+    #[test]
+    fn compressed_zip_entry_is_bounded_by_declared_and_actual_size() {
+        let data = vec![0u8; 33];
+        assert_eq!(
+            read_zip_entry_bounded(&mut &data[..], 0, 32).unwrap_err(),
+            SyncTransportError::Unavailable
+        );
+        assert_eq!(
+            read_zip_entry_bounded(&mut &data[..], 33, 32).unwrap_err(),
+            SyncTransportError::Unavailable
+        );
+        assert_eq!(
+            read_zip_entry_bounded(&mut &data[..32], 32, 32)
+                .unwrap()
+                .len(),
+            32
         );
     }
 }
