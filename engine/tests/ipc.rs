@@ -134,6 +134,13 @@ fn engine_serves_authenticated_rpc_and_owns_its_data_dir() {
     let pong: serde_json::Value = serde_json::from_str(&read_line(&mut reader)).unwrap();
     assert_eq!(pong["result"]["engine"], "mailx-engine");
 
+    // A second authenticated connection is counted as a live subscriber.
+    let mut status_reader = auth(&discovery.endpoint, &discovery.token);
+    send(&mut status_reader, r#"{"id":21,"command":"engine_status"}"#);
+    let status: serde_json::Value = serde_json::from_str(&read_line(&mut status_reader)).unwrap();
+    assert_eq!(status["result"]["engine"], "mailx-engine");
+    assert!(status["result"]["subscribers"].as_u64().unwrap() >= 2, "{status}");
+
     send(
         &mut reader,
         r#"{"id":3,"command":"definitely_not_a_command"}"#,

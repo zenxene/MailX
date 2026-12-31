@@ -95,6 +95,7 @@ mod host {
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::PathBuf;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use mailx_core::events::Events;
@@ -196,6 +197,7 @@ mod host {
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
                 .map_err(EngineError::Io)?;
         let shutdown = Arc::new(Notify::new());
+        let subscribers = Arc::new(AtomicUsize::new(0));
         loop {
             tokio::select! {
                 _ = interrupt.recv() => { break; }
@@ -207,8 +209,9 @@ mod host {
                         let token = Arc::clone(&token);
                         let events = event_tx.subscribe();
                         let shutdown = Arc::clone(&shutdown);
+                        let subscribers = Arc::clone(&subscribers);
                         tokio::spawn(async move {
-                            handle_connection(stream, ctx, token, events, shutdown).await;
+                            handle_connection(stream, ctx, token, events, shutdown, subscribers).await;
                         });
                     }
                     Err(error) => {
@@ -224,12 +227,22 @@ mod host {
         Ok(())
     }
 
+    struct SubscriberGuard(Arc<AtomicUsize>);
+
+    impl Drop for SubscriberGuard {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn handle_connection(
         stream: UnixStream,
         ctx: Arc<EngineContext>,
         token: Arc<String>,
         mut events: broadcast::Receiver<String>,
         shutdown: Arc<Notify>,
+        subscribers: Arc<AtomicUsize>,
     ) {
         let (read_half, mut write_half) = stream.into_split();
         let mut reader = BufReader::new(read_half);
@@ -260,6 +273,8 @@ mod host {
         {
             return;
         }
+        subscribers.fetch_add(1, Ordering::Relaxed);
+        let _subscriber_guard = SubscriberGuard(Arc::clone(&subscribers));
 
         let (tx, mut rx) = mpsc::channel::<String>(128);
         let mut writer = tokio::spawn(async move {
@@ -295,17 +310,34 @@ mod host {
                     if trimmed.is_empty() {
                         continue;
                     }
-                    if let Ok(request) = serde_json::from_str::<protocol::Request>(trimmed)
-                        && request.command == "engine_shutdown"
-                    {
-                        let _ = tx
-                            .send(protocol::ok_line(
-                                request.id,
-                                serde_json::json!({ "stopping": true }),
-                            ))
-                            .await;
-                        shutdown.notify_one();
-                        break;
+                    if let Ok(request) = serde_json::from_str::<protocol::Request>(trimmed) {
+                        match request.command.as_str() {
+                            "engine_shutdown" => {
+                                let _ = tx
+                                    .send(protocol::ok_line(
+                                        request.id,
+                                        serde_json::json!({ "stopping": true }),
+                                    ))
+                                    .await;
+                                shutdown.notify_one();
+                                break;
+                            }
+                            "engine_status" => {
+                                let _ = tx
+                                    .send(protocol::ok_line(
+                                        request.id,
+                                        serde_json::json!({
+                                            "engine": "mailx-engine",
+                                            "version": env!("CARGO_PKG_VERSION"),
+                                            "pid": std::process::id(),
+                                            "subscribers": subscribers.load(Ordering::Relaxed),
+                                        }),
+                                    ))
+                                    .await;
+                                continue;
+                            }
+                            _ => {}
+                        }
                     }
                     let response = protocol::process_line(&ctx, trimmed).await;
                     if tx.send(response).await.is_err() {

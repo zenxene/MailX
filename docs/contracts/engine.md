@@ -29,7 +29,7 @@ token 每次启动随机生成；退出时只删除 `instanceId` 相同的发现
 1. 客户端首行必须发 `{"type":"auth","token":"<discovery token>"}`；成功回 `{"type":"auth_ok","protocol":1}`，失败回 `{"type":"auth_error","message":"..."}` 并断开。token 使用常量时间比较。
 2. 认证后发送请求：`{"id": 1, "command": "accounts_list", "params": {}}`。
    - 共享领域命令即 `mailx-host-rpc` 的命令名与参数形状（如 `accounts_list`、`emails_list`、`drafts_create_from`、`outbox_queue_send`、`outbox_get`）；以 `RpcScope::Main` 分发。
-   - 引擎附加命令：`engine_ping`（返回引擎名与版本）、`engine_shutdown`（返回 `{"stopping":true}` 后优雅退出并清理 socket 与发现文件）。
+   - 引擎附加命令：`engine_ping`（返回引擎名与版本）、`engine_status`（返回 `engine`、`version`、`pid` 与当前已认证连接数 `subscribers`）、`engine_shutdown`（返回 `{"stopping":true}` 后优雅退出并清理 socket 与发现文件）。
    - 响应：成功 `{"id":..,"ok":true,"result":...}`；失败 `{"id":..,"ok":false,"error":{"code":"...","message":"...","field":null}}`（`code` 为 `ErrorCode` 的 camelCase 序列化）。
 3. 认证后的连接会收到核心推送事件（可与其他响应在任意时刻交错）：
    - `{"event":"mailx://new-mail","data":{...}}`：`CoreEvent::NewMail`（经通知过滤）的载荷。
