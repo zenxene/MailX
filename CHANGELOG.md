@@ -13,6 +13,13 @@ This file records user-facing changes to MailX, in English and Chinese on the sa
 
 ## [Unreleased]
 
+## [0.9.16] - 2026-12-31
+
+### 🔐 Security
+
+- Restrict local-file attachments behind an opt-in setting, reject hidden or sensitive directories and extension spoofing, record attachment provenance, and show the true source on confirmation cards. / 本机文件附件改为默认关闭并需单独开启开关，拒绝隐藏目录、敏感目录和改扩展名伪装，记录附件来源并在确认卡显示真实来源。 ([f02c7a3](https://github.com/zenxene/MailX/commit/f02c7a3b4d77741f10ab7a513f7604d938059a31))
+- Pin all GitHub Actions references to full commit hashes, limit updater signing secrets to signing steps, verify Linux builder downloads, and point the updater at the zenxene/MailX fork repository and its own signing key. / 将全部 GitHub Actions 引用固定到完整提交哈希，把更新签名私钥限制在签名步骤内使用，校验 Linux 构建下载，并把更新器切到 zenxene/MailX 自有仓库和自己的签名公钥。 ([f02c7a3](https://github.com/zenxene/MailX/commit/f02c7a3b4d77741f10ab7a513f7604d938059a31))
+
 ## [0.9.15] - 2026-12-29
 
 ### 🚀 Feature
@@ -916,7 +923,8 @@ This file records user-facing changes to MailX, in English and Chinese on the sa
 - 0.1.0-alpha.1 and 0.1.0-alpha.2 have no in-app updater, so you need to download and install a build with the updater once; in-app updates work from 0.1.0-alpha.3 onwards. / 0.1.0-alpha.1、0.1.0-alpha.2 不含应用内更新，需要手动下载安装带更新器的版本一次；自 0.1.0-alpha.3 起支持应用内更新。
 - From 0.1.0-alpha.2 the app identifier is `com.mailxapp.desktop`, the user data directory is `MailX` (macOS: `~/Library/Application Support/MailX`, Windows: `%APPDATA%\MailX`, Linux: `~/.local/share/MailX`) and the system credential entry uses the service name `MailX`. Upgrading from alpha.1 does not move the old directory or credentials automatically; move the data and enter each account password or authorization code again. Anyone on alpha.2 or later does not need to migrate again. / 自 0.1.0-alpha.2 起，应用标识为 `com.mailxapp.desktop`，用户数据目录为 `MailX`（macOS：`~/Library/Application Support/MailX`，Windows：`%APPDATA%\MailX`，Linux：`~/.local/share/MailX`），系统凭据条目使用服务名 `MailX`。从 alpha.1 升级时，旧目录中的数据和旧凭据不会自动迁移，需要迁移数据并重新输入各账号的密码或授权码；已使用 alpha.2 或更新版本的用户无需重复迁移。
 
-[Unreleased]: https://github.com/GuqierMcl/MailX/compare/v0.9.15...HEAD
+[Unreleased]: https://github.com/GuqierMcl/MailX/compare/v0.9.16...HEAD
+[0.9.16]: https://github.com/GuqierMcl/MailX/compare/v0.9.15...v0.9.16
 [0.9.15]: https://github.com/GuqierMcl/MailX/compare/v0.9.14...v0.9.15
 [0.9.14]: https://github.com/GuqierMcl/MailX/compare/v0.9.13...v0.9.14
 [0.9.13]: https://github.com/GuqierMcl/MailX/compare/v0.9.12...v0.9.13
