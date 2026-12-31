@@ -185,7 +185,7 @@ fn the_snapshot_written_during_a_recovery_key_import_reopens_with_the_same_words
 
 #[test]
 fn bounded_backup_entry_rejects_over_limit_reader() {
-    let data = vec![0u8; 33];
+    let data = [0u8; 33];
     assert_eq!(
         super::read_bounded_entry(&data[..], 32).unwrap_err().code,
         crate::error::ErrorCode::SyncCorruptData

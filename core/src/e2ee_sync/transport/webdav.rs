@@ -1076,7 +1076,7 @@ mod tests {
 
     #[test]
     fn compressed_zip_entry_is_bounded_by_declared_and_actual_size() {
-        let data = vec![0u8; 33];
+        let data = [0u8; 33];
         assert_eq!(
             read_zip_entry_bounded(&mut &data[..], 0, 32).unwrap_err(),
             SyncTransportError::Unavailable
