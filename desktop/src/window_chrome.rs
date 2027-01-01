@@ -286,12 +286,13 @@ fn main_window_shown(app: &AppHandle) {
     crate::badge::reapply(app);
 }
 
-/// Traffic light inset for the 40px title bar. wry treats `y` as the height of
-/// the title bar container minus one button, and the buttons keep their native
-/// ~9pt bottom margin inside it, so their top lands at about `y - 9`: 22 centres
-/// the 14pt buttons at 20pt.
+/// Traffic light inset for the 40pt title bar. tao grows the title bar
+/// container to `button height + y` but leaves the buttons at their default
+/// origin inside it, so the buttons' vertical centre lands at `y + 2` (measured
+/// on the built app): 18 centres the 14pt buttons at 20pt, the same centre as
+/// the 40pt title bar row.
 #[cfg(target_os = "macos")]
-const TRAFFIC_LIGHT_POSITION: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(16.0, 22.0);
+const TRAFFIC_LIGHT_POSITION: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(16.0, 18.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
